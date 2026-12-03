@@ -1,0 +1,23 @@
+{
+  "name": "memory-print-marketplace",
+  "version": "2.0.0",
+  "description": "Memory Print — современная онлайн-типография, студия фотоподарков и PDF-материалов",
+  "main": "server.js",
+  "scripts": {
+    "setup": "node setup.js",
+    "install:all": "node setup.js --force-install",
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "canvas-confetti": "^1.9.3",
+    "compression": "^1.8.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "lucide": "^0.475.0",
+    "mongoose": "^8.10.1",
+    "multer": "^2.0.0",
+    "swiper": "^11.2.4"
+  }
+}

@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Админ-студия — Memory Print</title>
+  <link rel="icon" type="image/jpeg" href="/photo_2026-11-28_20-19-20.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Manrope:wght@400;600;700;800&family=Marck+Script&family=Montserrat:wght@600;700;800;900&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="/css/admin.css?v=15" />
+</head>
+
+<body>
+  <!-- ЭКРАН ВХОДА (ТОЛЬКО ДЛЯ ПЕРСОНАЛА) -->
+  <div class="login-screen" id="loginScreen">
+    <div class="login-ambient" aria-hidden="true"></div>
+    <div class="login-card">
+      <div class="login-top-badge">
+        <i data-lucide="shield-check"></i>
+        <span>Закрытая зона · Только для персонала</span>
+      </div>
+
+      <div class="login-brand-row">
+        <div class="logo-round login-logo-ring">
+          <img src="/photo_2026-11-28_20-19-20.jpg" alt="Memory Print" />
+        </div>
+        <div>
+          <strong class="login-brand-name">Memory Print</strong>
+          <span class="login-brand-sub">Служебная панель управления</span>
+        </div>
+      </div>
+
+      <div class="login-staff-notice">
+        <i data-lucide="lock"></i>
+        <span>Вход разрешён только сотрудникам и администраторам Memory Print. Пожалуйста, авторизуйтесь.</span>
+      </div>
+
+      <form id="adminLoginForm" class="login-form" autocomplete="off">
+        <div class="field">
+          <label for="loginInput">Логин</label>
+          <div class="login-input-wrap">
+            <span class="login-input-ico"><i data-lucide="user"></i></span>
+            <input type="text" id="loginInput" name="staff_login" autocomplete="off" autocapitalize="none"
+              spellcheck="false" placeholder="Введите логин" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="passwordInput">Пароль</label>
+          <div class="login-input-wrap pwd-wrap">
+            <span class="login-input-ico"><i data-lucide="key-round"></i></span>
+            <input type="password" id="passwordInput" name="staff_password" autocomplete="new-password"
+              placeholder="Введите пароль" required />
+            <button type="button" class="pwd-eye-btn" id="togglePwdBtn" aria-label="Показать пароль">
+              <i data-lucide="eye"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="login-error-box" id="loginError">
+          <i data-lucide="alert-circle"></i>
+          <span id="loginErrorText">Неверный логин или пароль</span>
+        </div>
+
+        <button type="submit" class="btn btn-rose login-submit-btn">
+          <i data-lucide="log-in"></i> Войти в панель
+        </button>
+
+        <a href="/" class="login-back-link">
+          <i data-lucide="arrow-left"></i> Вернуться на главную страницу
+        </a>
+      </form>
+    </div>
+  </div>
+
+  <!-- МОБИЛЬНАЯ ВЕРХНЯЯ ШАПКА АДМИНКИ -->
+  <header class="mobile-admin-header" id="mobileAdminHeader" style="display: none;">
+    <div class="m-header-brand">
+      <div class="logo-round m-header-logo">
+        <img src="/photo_2026-11-28_20-19-20.jpg" alt="Memory Print" />
+      </div>
+      <div class="m-header-copy">
+        <div class="m-header-title">Memory Print</div>
+        <div class="m-header-status">
+          <span class="db-dot-indicator ok" id="mobileDbDot" title="База данных подключена"></span>
+          <span id="mobileDbText">MongoDB активна</span>
+        </div>
+      </div>
+    </div>
+
+    <button type="button" class="m-header-logout" id="mobileLogoutBtn" title="Выйти из кабинета">
+      <i data-lucide="log-out"></i>
+      <span>Выйти</span>
+    </button>
+  </header>
+
+  <!-- ОСНОВНОЙ ИНТЕРФЕЙС АДМИН-СТУДИИ -->
+  <div class="admin-shell" id="adminApp" style="display: none;">
+    <aside class="admin-sidebar">
+      <div class="sidebar-brand-card">
+        <div class="logo-round sidebar-brand-logo">
+          <img src="/photo_2026-11-28_20-19-20.jpg" alt="Memory Print" />
+        </div>
+        <div class="sidebar-brand-copy">
+          <div class="sidebar-brand-title">Memory Print</div>
+          <div class="sidebar-db-pill">
+            <span class="db-dot-indicator ok" id="desktopDbDot" title="База данных подключена"></span>
+            <span id="desktopDbText">MongoDB активна</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sidebar-section-label">Управление</div>
+
+      <nav class="admin-nav" id="adminNav">
+        <button type="button" class="admin-nav-btn active" data-tab="products">
+          <span class="nav-btn-left"><i data-lucide="package"></i> <span>Товары</span></span>
+          <span class="nav-count-pill" id="statProducts">0</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-tab="banners">
+          <span class="nav-btn-left"><i data-lucide="wand-sparkles"></i> <span>Баннеры</span></span>
+          <span class="nav-count-pill" id="statBanners">0</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-tab="categories">
+          <span class="nav-btn-left"><i data-lucide="layers"></i> <span>Разделы</span></span>
+          <span class="nav-count-pill" id="statCategories">0</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-tab="prices">
+          <span class="nav-btn-left"><i data-lucide="tag"></i> <span>Прайс-лист</span></span>
+          <span class="nav-count-pill" id="statPrices">0</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-tab="orders">
+          <span class="nav-btn-left"><i data-lucide="shopping-bag"></i> <span>Заказы</span></span>
+          <span class="nav-count-pill" id="statOrders">0</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-tab="settings">
+          <span class="nav-btn-left"><i data-lucide="sparkles"></i> <span>Главная и Контакты</span></span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button type="button" class="sidebar-logout-btn" id="logoutBtn" title="Выйти из кабинета">
+          <i data-lucide="log-out"></i>
+          <span>Выйти из кабинета</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="admin-main">
+      <!-- 1. ТОВАРЫ (КОМПАКТНАЯ ШАПКА + ВИЗУАЛЬНЫЕ КАРТОЧКИ) -->
+      <section class="tab-pane active" id="tab-products">
+        <div class="panel-box">
+          <div class="compact-toolbar-row">
+            <div class="compact-search-wrap">
+              <i data-lucide="search"></i>
+              <input type="search" id="adminProdSearch" class="admin-search" placeholder="Поиск товара или услуги..." />
+            </div>
+            <button type="button" class="btn btn-rose compact-add-btn" id="addNewProductBtn">
+              <i data-lucide="plus"></i> <span>Добавить товар</span>
+            </button>
+          </div>
+
+          <!-- Удобный выбор раздела (список всех категорий без обрезки и горизонтального скролла) -->
+          <div class="admin-cat-picker-wrap" id="adminCatPickerWrap">
+            <button type="button" class="admin-cat-picker-trigger" id="adminCatPickerBtn" aria-expanded="false">
+              <span class="admin-cat-picker-left">
+                <span class="admin-cat-picker-ico"><i data-lucide="layers" id="adminCatPickerIco"></i></span>
+                <span class="admin-cat-picker-label" id="adminCatPickerLabel">Все разделы</span>
+                <span class="admin-cat-picker-count" id="adminCatPickerCount">0</span>
+              </span>
+              <span class="admin-cat-picker-right">
+                <span class="admin-cat-picker-hint">Выбрать раздел</span>
+                <i data-lucide="chevron-down" class="admin-cat-picker-chev"></i>
+              </span>
+            </button>
+            <button type="button" class="admin-cat-reset-btn" id="adminCatResetBtn" style="display: none;"
+              title="Показать все товары">
+              <i data-lucide="x"></i>
+            </button>
+            <div class="admin-cat-picker-menu" id="adminProdCatPills"></div>
+          </div>
+
+          <!-- Сетка визуальных карточек товаров -->
+          <div class="admin-products-cards-grid" id="productsCardsGrid"></div>
+        </div>
+      </section>
+
+      <!-- 2. ВИЗУАЛЬНЫЙ КОНСТРУКТОР БАННЕРОВ (КОМПАКТНЫЕ КАРТОЧКИ) -->
+      <section class="tab-pane" id="tab-banners">
+        <div class="panel-box">
+          <div class="compact-panel-bar">
+            <div>
+              <h2>Фото-баннеры и акции</h2>
+              <span>Скидки, новинки и вакансии на главной</span>
+            </div>
+            <button type="button" class="btn btn-rose" id="addNewBannerBtn">
+              <i data-lucide="plus"></i> <span>Новый баннер</span>
+            </button>
+          </div>
+          <div class="admin-banners-grid" id="bannersCardsGrid"></div>
+        </div>
+      </section>
+
+      <!-- 3. КАТЕГОРИИ (КОМПАКТНАЯ СЕТКА КАРТОЧЕК) -->
+      <section class="tab-pane" id="tab-categories">
+        <div class="panel-box">
+          <div class="compact-panel-bar">
+            <div>
+              <h2>Разделы каталога</h2>
+              <span>Ссылки и порядок создаются автоматически</span>
+            </div>
+            <button type="button" class="btn btn-rose" id="addNewCategoryBtn">
+              <i data-lucide="plus"></i> <span>Новый раздел</span>
+            </button>
+          </div>
+          <div class="admin-categories-grid" id="categoriesCardsGrid"></div>
+        </div>
+      </section>
+
+      <!-- 4. ПРАЙС-ЛИСТ -->
+      <section class="tab-pane" id="tab-prices">
+        <div class="panel-box">
+          <div class="compact-panel-bar">
+            <div>
+              <h2>Разделы прайс-листа</h2>
+              <span>Быстрое редактирование услуг и цен</span>
+            </div>
+            <button type="button" class="btn btn-rose" id="addNewPriceGroupBtn">
+              <i data-lucide="plus"></i> <span>Раздел прайса</span>
+            </button>
+          </div>
+          <div id="pricesAdminList" class="admin-prices-grid"></div>
+        </div>
+      </section>
+
+      <!-- 5. ЗАКАЗЫ (УДОБНЫЕ КАРТОЧКИ ЗАЯВОК ДЛЯ ТЕЛЕФОНА И ПК) -->
+      <section class="tab-pane" id="tab-orders">
+        <div class="panel-box">
+          <div class="compact-panel-bar">
+            <div>
+              <h2>Заказы и заявки</h2>
+              <span>Быстрая смена статуса и переход в чат с клиентом</span>
+            </div>
+            <button type="button" class="btn btn-outline" id="refreshOrdersBtn">
+              <i data-lucide="refresh-cw"></i> <span>Обновить</span>
+            </button>
+          </div>
+          <div class="compact-toolbar-row" style="margin-bottom: 10px;">
+            <div class="compact-search-wrap">
+              <i data-lucide="search"></i>
+              <input type="search" id="adminOrdersSearch" class="admin-search" placeholder="Поиск по номеру, имени, телефону (включая выполненные)..." />
+            </div>
+          </div>
+
+          <div class="orders-toolbar">
+            <div class="orders-filter-chips" id="ordersFilterChips"></div>
+            <div class="orders-mob-selects">
+              <div class="mp-select orders-filter-dropdown" id="adminOrderFilterWrap">
+                <button type="button" class="mp-select-trigger" id="adminOrderFilterBtn" aria-expanded="false">
+                  <span class="mp-select-left">
+                    <i data-lucide="filter"></i>
+                    <span id="adminOrderFilterLabel">Все</span>
+                  </span>
+                  <i data-lucide="chevron-down" class="mp-select-chev"></i>
+                </button>
+                <div class="mp-select-menu" id="adminOrderFilterMenu"></div>
+              </div>
+
+              <div class="mp-select" id="adminOrderSortWrap">
+              <button type="button" class="mp-select-trigger" id="adminOrderSortBtn" aria-expanded="false">
+                <span class="mp-select-left">
+                  <i data-lucide="arrow-up-down"></i>
+                  <span id="adminOrderSortLabel">Сначала новые</span>
+                </span>
+                <i data-lucide="chevron-down" class="mp-select-chev"></i>
+              </button>
+              <div class="mp-select-menu" id="adminOrderSortMenu">
+                <button type="button" class="mp-select-opt active" data-order-sort="newest">
+                  <span>Сначала новые</span><i data-lucide="check"></i>
+                </button>
+                <button type="button" class="mp-select-opt" data-order-sort="custom_first">
+                  <span>Сначала «Свой дизайн»</span><i data-lucide="check"></i>
+                </button>
+                <button type="button" class="mp-select-opt" data-order-sort="oldest">
+                  <span>Сначала старые</span><i data-lucide="check"></i>
+                </button>
+                <button type="button" class="mp-select-opt" data-order-sort="amount_desc">
+                  <span>По сумме: дороже</span><i data-lucide="check"></i>
+                </button>
+                <button type="button" class="mp-select-opt" data-order-sort="amount_asc">
+                  <span>По сумме: дешевле</span><i data-lucide="check"></i>
+                </button>
+              </div>
+            </div>
+            </div>
+          </div>
+
+          <div id="ordersCardsGrid" class="ord-list"></div>
+          <div id="ordersPager" class="ord-pager"></div>
+        </div>
+      </section>
+
+      <!-- 6. УДОБНОЕ ОФОРМЛЕНИЕ ГЛАВНОЙ И КОНТАКТОВ (ДЛЯ ТЕЛЕФОНА И ПК) -->
+      <section class="tab-pane" id="tab-settings">
+        <div class="panel-box">
+          <div class="compact-panel-bar" style="margin-bottom: 12px;">
+            <div>
+              <h2>Оформление главной и контакты</h2>
+              <span>Быстрая настройка контактов, заголовка и темы сайта с телефона и ПК</span>
+            </div>
+          </div>
+
+          <div class="desktop-only-settings-notice">
+            <i data-lucide="monitor"></i>
+            <strong>Доступно только с компьютера</strong>
+            <span>Настройка оформления главной страницы и контактов отключена на телефонах для удобства работы. Откройте
+              админ-панель с ПК.</span>
+          </div>
+
+          <form id="settingsForm" class="clean-settings-layout">
+            <!-- ЛЕВАЯ КОЛОНКА (НА ПК) / ПЕРВЫЙ БЛОК (НА ТЕЛЕФОНЕ): КОНТАКТЫ И МЕССЕНДЖЕРЫ -->
+            <div class="clean-settings-card">
+              <div class="clean-settings-card-head">
+                <span class="step-badge-num">1</span>
+                <strong>Контакты, Telegram, WhatsApp и адрес</strong>
+              </div>
+
+              <div class="form-grid-admin">
+                <div class="field">
+                  <label>Название студии</label>
+                  <input type="text" name="brandName" required placeholder="Memory Print" />
+                </div>
+                <div class="field">
+                  <label>Телефон (автоформат +998) *</label>
+                  <input type="tel" name="phoneDisplay" id="adminPhoneMaskInp" placeholder="+998 (93) 000-53-38" />
+                </div>
+                <div class="field">
+                  <label>Telegram (без @)</label>
+                  <input type="text" name="telegram" placeholder="memoryprint_uz" />
+                </div>
+                <div class="field">
+                  <label>Instagram (без @)</label>
+                  <input type="text" name="instagram" placeholder="memoryprint_uz" />
+                </div>
+                <div class="field">
+                  <label>Город</label>
+                  <input type="text" name="city" placeholder="г. Бухара" />
+                </div>
+                <div class="field">
+                  <label>График работы</label>
+                  <input type="text" name="workingHours" placeholder="Ежедневно 09:00–20:00" />
+                </div>
+              </div>
+              <input type="hidden" name="whatsapp" id="adminWhatsappAutoInp" />
+            </div>
+
+            <!-- ПРАВАЯ КОЛОНКА (НА ПК) / ВТОРОЙ БЛОК (НА ТЕЛЕФОНЕ): ОФОРМЛЕНИЕ ГЛАВНОЙ СТРАНИЦЫ -->
+            <div class="clean-settings-card">
+              <div class="clean-settings-card-head">
+                <span class="step-badge-num">2</span>
+                <strong>Оформление главного экрана (шаблон в 1 клик)</strong>
+              </div>
+
+              <!-- Готовые шаблоны настроения главной страницы -->
+              <div class="chips-row settings-mood-strip" id="heroMoodPresets" style="margin-bottom: 10px;">
+                <button type="button" class="quick-pick-chip" data-mood="classic">
+                  <i data-lucide="heart"></i> Фирменный
+                </button>
+                <button type="button" class="quick-pick-chip" data-mood="holidays">
+                  <i data-lucide="gift"></i> Праздники
+                </button>
+                <button type="button" class="quick-pick-chip" data-mood="wedding">
+                  <i data-lucide="sparkles"></i> Свадьбы и семья
+                </button>
+                <button type="button" class="quick-pick-chip" data-mood="kids">
+                  <i data-lucide="puzzle"></i> Детям и PDF
+                </button>
+                <button type="button" class="quick-pick-chip" data-mood="business">
+                  <i data-lucide="briefcase"></i> Для бизнеса
+                </button>
+              </div>
+
+              <!-- Компактное живое превью главного экрана -->
+              <div class="live-hero-preview" id="liveHeroPreviewBox"></div>
+
+              <div class="form-grid-admin">
+                <div class="field">
+                  <label>Начало заголовка</label>
+                  <input type="text" name="heroTitleStart" placeholder="Memory Print —" />
+                </div>
+                <div class="field">
+                  <label>Рукописный акцент</label>
+                  <input type="text" name="heroTitleAccent" placeholder="Воплощаем ваши идеи" />
+                </div>
+                <div class="field">
+                  <label>Окончание заголовка</label>
+                  <input type="text" name="heroTitleEnd" placeholder="в жизнь!" />
+                </div>
+                <div class="field">
+                  <label>Верхний мини-слоган</label>
+                  <input type="text" name="heroBadge" placeholder="Маленькая деталь с большим смыслом" />
+                </div>
+
+                <div class="field full">
+                  <label>Короткое описание студии под заголовком</label>
+                  <textarea name="heroSubtitle" rows="2" style="min-height: 62px;"></textarea>
+                </div>
+
+                <div class="field full">
+                  <label style="display: flex; align-items: center; gap: 8px; color: var(--ink-950); cursor: pointer;">
+                    <input type="checkbox" name="promoRibbonActive" id="promoRibbonToggle" style="width: auto;" />
+                    <span>Показывать акционную строку под шапкой сайта</span>
+                  </label>
+                </div>
+
+                <div class="field full" id="promoRibbonTextField">
+                  <label>Текст акционной строки</label>
+                  <input type="text" name="promoRibbonText"
+                    placeholder="Праздничная упаковка с лентой к подарочным наборам!" />
+                </div>
+              </div>
+
+              <!-- Скрытые поля для обратной совместимости настроек -->
+              <input type="hidden" name="heroAccentTheme" id="heroAccentThemeInput" value="rose" />
+              <input type="hidden" name="heroStampText" />
+              <input type="hidden" name="heroQuoteText" />
+              <input type="hidden" name="heroPrimaryBtn" />
+              <input type="hidden" name="heroSecondaryBtn" />
+              <input type="hidden" name="topBarLeft" />
+              <input type="hidden" name="rotatingSlogansCsv" />
+              <input type="hidden" name="catalogEyebrow" />
+              <input type="hidden" name="catalogTitle" />
+            </div>
+
+            <div class="settings-sticky-save" style="grid-column: 1 / -1;">
+              <button type="submit" class="btn btn-rose" style="width: 100%; padding: 13px; font-size: 13.5px;">
+                <i data-lucide="save"></i> Сохранить изменения на сайте
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- НИЖНЯЯ МОБИЛЬНАЯ ТАБ-ПАНЕЛЬ АДМИНКИ -->
+  <nav class="mobile-admin-tabbar" id="mobileAdminTabbar" style="display: none;" aria-label="Разделы админки">
+    <button type="button" class="m-admin-tab active" data-tab="products">
+      <i data-lucide="package"></i>
+      <span>Товары</span>
+    </button>
+    <button type="button" class="m-admin-tab" data-tab="banners">
+      <i data-lucide="wand-sparkles"></i>
+      <span>Баннеры</span>
+    </button>
+    <button type="button" class="m-admin-tab" data-tab="categories">
+      <i data-lucide="layers"></i>
+      <span>Разделы</span>
+    </button>
+    <button type="button" class="m-admin-tab" data-tab="prices">
+      <i data-lucide="tag"></i>
+      <span>Прайс</span>
+    </button>
+    <button type="button" class="m-admin-tab" data-tab="orders">
+      <i data-lucide="shopping-bag"></i>
+      <span>Заказы</span>
+    </button>
+  </nav>
+
+  <!-- Модальное окно конструктора с живым превью -->
+  <div class="admin-modal-bg" id="editorModal">
+    <div class="admin-modal">
+      <div class="admin-modal-head"
+        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px dashed var(--border);">
+        <h3 id="editorModalTitle" style="font-family: 'Montserrat', sans-serif; font-weight: 900; margin: 0;">
+          Конструктор
+        </h3>
+        <button type="button" class="btn btn-outline" id="closeEditorModalBtn" aria-label="Закрыть">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div id="editorModalBody"></div>
+      <div class="admin-modal-footer" id="editorModalFooter" style="display: none;"></div>
+    </div>
+  </div>
+
+  <!-- Модальное окно подтверждения удаления (чтобы случайно не удалить товар или раздел) -->
+  <div class="admin-confirm-bg" id="confirmDeleteModal" aria-hidden="true">
+    <div class="admin-confirm-card">
+      <div class="confirm-icon-circle" id="confirmDeleteIcon">
+        <i data-lucide="trash-2"></i>
+      </div>
+      <h3 class="confirm-title" id="confirmDeleteTitle">Подтвердите удаление</h3>
+      <p class="confirm-desc" id="confirmDeleteDesc">
+        Вы действительно хотите удалить этот элемент? Это действие нельзя будет отменить.
+      </p>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-outline" id="cancelDeleteModalBtn">
+          Отмена
+        </button>
+        <button type="button" class="btn btn-danger-solid" id="confirmDeleteActionBtn">
+          <i data-lucide="trash-2"></i> Да, удалить
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="admin-toast" id="adminToast">
+    <i data-lucide="check-circle-2"></i>
+    <span id="adminToastText">Сохранено</span>
+  </div>
+
+  <script src="/vendor/lucide/lucide.min.js"></script>
+  <script src="/js/admin.js?v=16"></script>
+</body>
+
+</html>

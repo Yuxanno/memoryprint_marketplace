@@ -1,0 +1,2588 @@
+/* ==========================================================================
+   Memory Print v3.5 — Многостраничный роутинг, Маркетплейс-каталог со счётчиками
+   в карточках и Редакционный Прайс-лист
+   ========================================================================== */
+
+const state = {
+  currentPage: '/',
+  settings: {},
+  categories: [],
+  banners: [],
+  products: [],
+  priceGroups: [],
+  catalogGallerySheets: [],
+
+  activeCategory: 'all',
+  catalogQuickTag: 'all',
+  homeOccasion: 'all',
+  selectedDeliveryCity: 'г. Бухара',
+  searchQuery: '',
+  sortBy: 'popular',
+  onlyFavorites: false,
+  viewMode: 'grid', // 'grid' | 'list'
+
+  bannerFilter: 'all',
+  bannerSwiper: null,
+  sheetsSwiper: null,
+
+  activePriceTab: 'all',
+  priceSearch: '',
+  allPricesCollapsed: false,
+  selectedVariants: {},
+
+  uzumModalOpen: false,
+  uzumExpandedCats: {},
+  uzumSearchQuery: '',
+
+  favorites: JSON.parse(localStorage.getItem('mp_favs_v2') || '[]'),
+  cart: JSON.parse(localStorage.getItem('mp_cart_v1') || '[]')
+};
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatPrice(num) {
+  return `${Number(num || 0).toLocaleString('ru-RU')} сум`;
+}
+
+function refreshIcons() {
+  if (window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  }
+}
+
+function fireConfetti() {
+  if (typeof window.confetti === 'function') {
+    window.confetti({
+      particleCount: 70,
+      spread: 65,
+      origin: { y: 0.65 },
+      colors: ['#e5487b', '#ff8fb8', '#fbbf24', '#ffffff']
+    });
+  }
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toastBox');
+  const txt = document.getElementById('toastText');
+  if (!el) return;
+  if (txt) txt.textContent = msg;
+  else el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove('show'), 2300);
+}
+
+// ==================== MULTI-PAGE ROUTER ====================
+function normalizeRoute(pathname) {
+  const p = String(pathname || '/').replace(/\/+$/, '') || '/';
+  if (p === '/catalog' || p === '/pdf') return '/catalog';
+  if (p === '/prices') return '/prices';
+  if (p === '/delivery' || p === '/contacts') return '/delivery';
+  return '/';
+}
+
+function openUzumCatalogModal() {
+  state.uzumModalOpen = true;
+  const modal = document.getElementById('uzumCatalogModal');
+  if (modal) {
+    modal.classList.add('open');
+    modal.setAttribute('aria-hidden', 'false');
+  }
+  syncMobileTabbarHighlight();
+}
+
+function closeUzumCatalogModal() {
+  state.uzumModalOpen = false;
+  const modal = document.getElementById('uzumCatalogModal');
+  if (modal) {
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
+  }
+  syncMobileTabbarHighlight();
+}
+
+function toggleUzumCatalogModal() {
+  if (state.uzumModalOpen) {
+    closeUzumCatalogModal();
+  } else {
+    openUzumCatalogModal();
+  }
+}
+
+function syncMobileTabbarHighlight() {
+  const cleanRoute = state.currentPage;
+  document.querySelectorAll('[data-route]').forEach((link) => {
+    const isMatch = link.dataset.route === cleanRoute && !state.uzumModalOpen;
+    if (link.classList.contains('nav-link')) {
+      link.classList.toggle('active', link.dataset.route === cleanRoute);
+    } else if (link.classList.contains('tabbar-item') || link.classList.contains('mobile-nav-item')) {
+      link.classList.toggle('active', isMatch);
+    }
+  });
+  const catTabBtn = document.getElementById('mobileTabCatalogBtn');
+  if (catTabBtn) {
+    catTabBtn.classList.toggle('active', state.uzumModalOpen || cleanRoute === '/catalog');
+  }
+}
+
+function navigateTo(path, options = {}) {
+  const rawPath = String(path || '/').replace(/\/+$/, '') || '/';
+  if (rawPath === '/pdf') {
+    state.activeCategory = 'pdf-format';
+    state.onlyFavorites = false;
+  }
+  const cleanRoute = normalizeRoute(path);
+  state.currentPage = cleanRoute;
+
+  if (!options.keepUzumModal) {
+    closeUzumCatalogModal();
+  }
+
+  if (!options.skipPush && window.location.pathname !== cleanRoute) {
+    window.history.pushState({}, '', cleanRoute);
+  }
+
+  const pageMap = {
+    '/': 'page-home',
+    '/catalog': 'page-catalog',
+    '/prices': 'page-prices',
+    '/delivery': 'page-delivery'
+  };
+  const targetId = pageMap[cleanRoute] || 'page-home';
+
+  document.querySelectorAll('.page-view').forEach((v) => {
+    v.classList.toggle('active', v.id === targetId);
+  });
+
+  syncMobileTabbarHighlight();
+
+  if (!options.keepScroll) {
+    window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+  }
+
+  // Обновляем свайперы при возврате на главную
+  if (cleanRoute === '/') {
+    setTimeout(() => {
+      state.bannerSwiper?.update?.();
+      state.sheetsSwiper?.update?.();
+    }, 30);
+  }
+}
+
+// ==================== INITIALIZATION ====================
+async function initApp() {
+  // Проверяем URL и query-параметр ?cat=...
+  const urlParams = new URLSearchParams(window.location.search);
+  const initialCat = urlParams.get('cat');
+  if (initialCat) {
+    state.activeCategory = initialCat;
+  }
+
+  bindStaticEvents();
+  initGiftBuilder();
+  updateCartBadges();
+  updateFavBadge();
+  navigateTo(window.location.pathname, {
+    skipPush: true,
+    keepScroll: true,
+    mobileStep: initialCat ? 'products' : 'directory'
+  });
+
+  window.addEventListener('popstate', () => {
+    navigateTo(window.location.pathname, { skipPush: true });
+  });
+
+function formatUzPhoneMask(rawValue) {
+  let digits = String(rawValue || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('998')) {
+    digits = digits.slice(3);
+  } else if (digits.startsWith('8') && digits.length > 9) {
+    digits = digits.slice(1);
+  }
+  digits = digits.slice(0, 9);
+  let out = '+998';
+  if (digits.length > 0) out += ` (${digits.slice(0, 2)}`;
+  if (digits.length >= 2) out += `) ${digits.slice(2, 5)}`;
+  if (digits.length >= 5) out += `-${digits.slice(5, 7)}`;
+  if (digits.length >= 7) out += `-${digits.slice(7, 9)}`;
+  return out;
+}
+
+function applyBootstrapPayload(data) {
+  if (!data) return;
+  state.settings = data.settings || {};
+  state.categories = data.categories || [];
+  state.banners = data.banners || [];
+  state.products = data.products || [];
+  state.priceGroups = data.priceGroups || [];
+  state.catalogGallerySheets = data.catalogGallerySheets || [];
+
+  applySiteSettings();
+  renderAllProductViews();
+  renderBannersSwiper();
+  renderSheetsSwiper();
+  renderPriceList();
+  refreshIcons();
+}
+
+  // 1) Мгновенная отрисовка за 0 мс из локального кэша (чтобы данные никогда не грузились медленно!)
+  try {
+    const cachedRaw = localStorage.getItem('mp_bootstrap_cache_v3');
+    if (cachedRaw) {
+      const cachedData = JSON.parse(cachedRaw);
+      if (cachedData && Array.isArray(cachedData.products) && cachedData.products.length > 0) {
+        applyBootstrapPayload(cachedData);
+      }
+    }
+  } catch {
+    // ignore cache parse errors
+  }
+
+  // 2) Фоновое обновление свежих данных с сервера
+  try {
+    const res = await fetch('/api/bootstrap');
+    const data = await res.json();
+    localStorage.setItem('mp_bootstrap_cache_v3', JSON.stringify(data));
+    applyBootstrapPayload(data);
+  } catch (err) {
+    console.error('Ошибка загрузки магазина:', err);
+  }
+}
+
+function renderAllProductViews() {
+  renderCategories();
+  renderHomeFeatured();
+  renderProducts();
+  renderPdfPage();
+}
+
+// ==================== SETTINGS & CONTACTS ====================
+function applySiteSettings() {
+  const s = state.settings;
+  const tgUser = (s.telegram || 'memoryprint_uz').replace(/^@/, '');
+  const waPhone = (s.whatsapp || '998930005338').replace(/[^\d]/g, '');
+  const igUser = (s.instagram || 'memoryprint_uz').replace(/^@/, '');
+  const tgUrl = `https://t.me/${tgUser}`;
+  const waUrl = `https://wa.me/${waPhone}`;
+  const igUrl = `https://instagram.com/${igUser}`;
+
+  const setText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && val) el.textContent = val;
+  };
+  const setHref = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && val) el.href = val;
+  };
+
+  setText('brandNameDisplay', s.brandName || 'Memory Print');
+  setText('brandHandleDisplay', `@${tgUser}`);
+  setText('topbarLeftText', s.topBarLeft);
+  setText('topbarMiddleText', s.topBarMiddle);
+  setText('topPhoneDisplay', s.phoneDisplay);
+  setText('topTelegramDisplay', `@${tgUser}`);
+  setText('heroBadgeText', s.heroBadge);
+  setText('heroTitleStart', s.heroTitleStart);
+  setText('heroTitleAccent', s.heroTitleAccent);
+  setText('heroTitleEnd', s.heroTitleEnd);
+  setText('heroSubtitleText', s.heroSubtitle);
+  setText('heroPrimaryBtnText', s.heroPrimaryBtn);
+  setText('heroSecondaryBtnText', s.heroSecondaryBtn);
+  setText('heroStampText', s.heroStampText);
+  setText('heroQuoteTextDisplay', s.heroQuoteText);
+  setText('catalogEyebrowText', s.catalogEyebrow);
+  if (s.catalogTitle) setText('catalogTitleText', s.catalogTitle);
+  setText('catalogSubtitleText', s.catalogSubtitle);
+
+  const accentEl = document.getElementById('heroTitleAccent');
+  if (accentEl) {
+    accentEl.className = `hero-title-script accent-${s.heroAccentTheme || 'rose'}`;
+  }
+
+  const ribbonEl = document.getElementById('seasonalRibbon');
+  if (ribbonEl) {
+    if (s.promoRibbonActive && s.promoRibbonText) {
+      setText('seasonalRibbonText', s.promoRibbonText);
+      ribbonEl.style.display = '';
+    } else {
+      ribbonEl.style.display = 'none';
+    }
+  }
+
+  const slogans = Array.isArray(s.rotatingSlogans)
+    ? s.rotatingSlogans.map((x) => String(x || '').trim()).filter(Boolean)
+    : [];
+  clearInterval(state._sloganTimer);
+  if (slogans.length > 1) {
+    let sIdx = 0;
+    setText('topbarMiddleText', slogans[0]);
+    state._sloganTimer = setInterval(() => {
+      sIdx = (sIdx + 1) % slogans.length;
+      setText('topbarMiddleText', slogans[sIdx]);
+    }, 4200);
+  }
+
+  if (Array.isArray(s.heroMetrics) && s.heroMetrics.length > 0) {
+    const mBox = document.getElementById('heroMetricsContainer');
+    if (mBox) {
+      mBox.innerHTML = s.heroMetrics
+        .filter((m) => m && (m.value || m.label))
+        .map((m) => `<div class="metric-item"><strong>${escapeHtml(m.value)}</strong><span>${escapeHtml(m.label)}</span></div>`)
+        .join('');
+    }
+  }
+
+  setText('contactPhoneText', s.phoneDisplay);
+  setText('contactTgText', `t.me/${tgUser}`);
+  setText('contactIgText', `@${igUser}`);
+  setText('contactCityText', s.city || 'г. Бухара');
+  setText('contactHoursText', `${s.workingHours || 'Ежедневно 09:00–20:00'} · Доставка по Узбекистану`);
+  setText('catalogTgInlineLink', `@${tgUser}`);
+
+  ['topWhatsappLink', 'mobileWaDirect', 'contactCardWa', 'contactsDirectWaBtn', 'footerWa', 'floatWaBtn'].forEach((id) =>
+    setHref(id, waUrl)
+  );
+  ['topTelegramLink', 'catalogTgInlineLink', 'contactCardTg', 'footerTg', 'floatTgBtn'].forEach((id) =>
+    setHref(id, tgUrl)
+  );
+  ['contactCardIg', 'footerIg'].forEach((id) => setHref(id, igUrl));
+}
+
+// ==================== SWIPER PHOTO BANNERS ====================
+function getBannerTypeIcon(type) {
+  if (type === 'vacancy') return 'briefcase';
+  if (type === 'promo') return 'gift';
+  if (type === 'news') return 'sparkles';
+  return 'percent';
+}
+
+function getFilteredBanners() {
+  if (state.bannerFilter === 'all') return state.banners;
+  if (state.bannerFilter === 'discount') {
+    return state.banners.filter((b) => b.type === 'discount' || b.type === 'promo' || b.type === 'news');
+  }
+  return state.banners.filter((b) => b.type === state.bannerFilter);
+}
+
+function renderBannersSwiper() {
+  const wrapper = document.getElementById('bannerSwiperWrapper');
+  const section = document.getElementById('banners');
+  if (!wrapper || !section) return;
+
+  if (!state.banners || state.banners.length === 0) {
+    section.style.display = 'none';
+    return;
+  }
+  section.style.display = '';
+
+  const list = getFilteredBanners();
+  if (state.bannerSwiper) {
+    state.bannerSwiper.destroy(true, true);
+    state.bannerSwiper = null;
+  }
+
+  if (list.length === 0) {
+    wrapper.innerHTML = `
+      <div class="swiper-slide">
+        <div class="banner-card" style="background:#fff; display:grid; place-items:center; padding:26px; text-align:center; color:var(--ink-600); font-size:14px;">
+          В этой рубрике сейчас нет активных объявлений — переключитесь на «Все актуальные».
+        </div>
+      </div>`;
+    return;
+  }
+
+  wrapper.innerHTML = list
+    .map((b) => {
+      const mode =
+        b.displayMode === 'poster_only' && b.image
+          ? 'poster_only'
+          : b.displayMode === 'full_photo' && b.image
+            ? 'full_photo'
+            : 'split';
+      const theme = escapeHtml(b.bgTheme || 'rose');
+      const imgSrc = escapeHtml(b.image || '/catalog/photo_1_2026-11-28_20-20-26.jpg');
+      const rawLink = b.buttonLink || '/catalog';
+      const mappedLink = rawLink === '#catalog' ? '/catalog' : rawLink === '#pricelist' ? '/prices' : rawLink;
+      const isExt = /^https?:\/\//i.test(mappedLink);
+      const linkAttrs = isExt
+        ? `href="${escapeHtml(mappedLink)}" target="_blank" rel="noopener"`
+        : mappedLink.startsWith('/')
+          ? `href="${escapeHtml(mappedLink)}" data-route="${escapeHtml(mappedLink)}"`
+          : `href="${escapeHtml(mappedLink)}"`;
+      const iconName = getBannerTypeIcon(b.type);
+
+      if (mode === 'poster_only') {
+        return `
+          <div class="swiper-slide">
+            <article class="banner-card mode-poster_only">
+              <a ${linkAttrs} class="banner-poster-stage">
+                <img class="poster-pure-img" src="${imgSrc}" alt="${escapeHtml(b.title || 'Баннер')}" loading="lazy" />
+              </a>
+              <div class="poster-floating-cta">
+                ${
+                  b.buttonText
+                    ? `<a ${linkAttrs} class="btn-primary" style="padding:9px 16px;font-size:12px;">
+                        ${escapeHtml(b.buttonText)}
+                      </a>`
+                    : ''
+                }
+                <button type="button" class="circle-nav-btn" data-lightbox-src="${imgSrc}" data-lightbox-title="${escapeHtml(b.title || '')}" title="Увеличить">
+                  <i data-lucide="zoom-in"></i>
+                </button>
+              </div>
+            </article>
+          </div>
+        `;
+      }
+
+      if (mode === 'full_photo') {
+        return `
+          <div class="swiper-slide">
+            <article class="banner-card mode-full_photo">
+              <img class="full-bg" src="${imgSrc}" alt="${escapeHtml(b.title)}" loading="lazy" />
+              <div class="banner-full-caption">
+                <div class="banner-pills-row">
+                  <span class="banner-pill-light"><i data-lucide="${iconName}"></i> ${escapeHtml(b.badgeText || 'Объявление')}</span>
+                  ${b.discountTag ? `<span class="banner-pill-dark">${escapeHtml(b.discountTag)}</span>` : ''}
+                </div>
+                <h3 class="banner-heading">${escapeHtml(b.title)}</h3>
+                ${b.subtitle ? `<p class="banner-text">${escapeHtml(b.subtitle)}</p>` : ''}
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:2px;">
+                  <a ${linkAttrs} class="btn-primary">
+                    ${escapeHtml(b.buttonText || 'Подробнее')}
+                  </a>
+                  <button type="button" class="btn-soft-tg hide-btn-mobile" style="background:rgba(255,255,255,0.92);" data-lightbox-src="${imgSrc}" data-lightbox-title="${escapeHtml(b.title)}">
+                    <i data-lucide="zoom-in"></i> Фото
+                  </button>
+                </div>
+              </div>
+            </article>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="swiper-slide">
+          <article class="banner-card mode-split theme-${theme}">
+            <div class="banner-copy">
+              <div class="banner-pills-row">
+                <span class="banner-pill-light"><i data-lucide="${iconName}"></i> ${escapeHtml(b.badgeText || 'Спецпредложение')}</span>
+                ${b.discountTag ? `<span class="banner-pill-dark">${escapeHtml(b.discountTag)}</span>` : ''}
+              </div>
+              <h3 class="banner-heading">${escapeHtml(b.title)}</h3>
+              <p class="banner-text">${escapeHtml(b.subtitle)}</p>
+              <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:2px;">
+                <a ${linkAttrs} class="btn-primary">
+                  ${escapeHtml(b.buttonText || 'Подробнее')}
+                </a>
+                <button type="button" class="btn-soft-tg hide-btn-mobile" data-lightbox-src="${imgSrc}" data-lightbox-title="${escapeHtml(b.title)}">
+                  <i data-lucide="maximize-2"></i> Открыть афишу
+                </button>
+              </div>
+            </div>
+            <div class="banner-media">
+              <div class="polaroid-frame" data-lightbox-src="${imgSrc}" data-lightbox-title="${escapeHtml(b.title)}">
+                <div class="polaroid-stage">
+                  <img class="stage-blur-bg" src="${imgSrc}" alt="" aria-hidden="true" />
+                  <img class="stage-main-img" src="${imgSrc}" alt="${escapeHtml(b.title)}" loading="lazy" />
+                </div>
+                <span class="zoom-chip"><i data-lucide="zoom-in"></i> Фото</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      `;
+    })
+    .join('');
+
+  refreshIcons();
+
+  if (window.Swiper && list.length > 0) {
+    state.bannerSwiper = new window.Swiper('#bannerSwiper', {
+      slidesPerView: 1,
+      spaceBetween: 14,
+      loop: list.length > 1,
+      autoplay: list.length > 1 ? { delay: 6000, disableOnInteraction: false } : false,
+      pagination: { el: '#bannerPagination', clickable: true },
+      navigation: { prevEl: '#bannerPrevBtn', nextEl: '#bannerNextBtn' }
+    });
+  }
+}
+
+// ==================== PRODUCT CARD TEMPLATE WITH LIVE QUANTITY STEPPER ====================
+function getProductCartQty(productId, variantLabel) {
+  const key = `${productId}::${variantLabel}`;
+  const found = state.cart.find((c) => c.key === key);
+  return found ? Number(found.qty) || 0 : 0;
+}
+
+function getProductPhotos(p) {
+  if (!p) return [];
+  const arr = Array.isArray(p.images) ? p.images.filter(Boolean) : [];
+  if (arr.length > 0) return arr;
+  if (p.image) return [p.image];
+  if (p.catalogSheet) return [p.catalogSheet];
+  return [];
+}
+
+function buildProductCardHtml(p, contextPrefix = 'cat') {
+  const pid = escapeHtml(p._id);
+  const selectId = `${contextPrefix}_var_${pid}`;
+  const priceDomId = `${contextPrefix}_price_${pid}`;
+  const isFav = state.favorites.includes(String(p._id));
+  const photos = getProductPhotos(p);
+  const mainPhoto = photos[0] || '';
+  const hasPhoto = Boolean(mainPhoto);
+  const theme = escapeHtml(p.themeColor || 'pink');
+  const catLabel = escapeHtml(
+    p.categoryName || (state.categories.find((c) => c.slug === p.categorySlug)?.shortName ?? 'Каталог')
+  );
+  const variants = Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : null;
+  const chosenVarIdx = variants
+    ? Math.max(0, Math.min(Number(state.selectedVariants[String(p._id)] || 0), variants.length - 1))
+    : 0;
+  const activeVariantLabel = variants ? variants[chosenVarIdx].label : '';
+  const shownPriceText =
+    variants && chosenVarIdx > 0 && Number(variants[chosenVarIdx].price) > 0
+      ? formatPrice(variants[chosenVarIdx].price)
+      : p.priceLabel;
+  const currentInCart = getProductCartQty(String(p._id), activeVariantLabel);
+
+  return `
+    <article class="product-card" data-product-id="${pid}" data-card-ctx="${contextPrefix}">
+      <div class="product-visual theme-${theme} ${hasPhoto ? 'has-photo' : ''}" data-open-qv="${pid}">
+        ${p.badge ? `<span class="product-badge">${escapeHtml(p.badge)}</span>` : ''}
+        ${
+          photos.length > 1
+            ? `<span style="position:absolute;bottom:8px;right:8px;z-index:2;background:rgba(34,10,21,0.78);color:#fff;font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;display:inline-flex;align-items:center;gap:3px;">
+                <i data-lucide="images" style="width:11px;height:11px;"></i> ${photos.length}
+              </span>`
+            : ''
+        }
+
+        <div class="card-floating-tools">
+          <button
+            type="button"
+            class="card-tool-btn ${isFav ? 'fav-active' : ''}"
+            data-toggle-fav="${pid}"
+            title="В избранное"
+          >
+            <i data-lucide="heart"></i>
+          </button>
+          <button
+            type="button"
+            class="card-tool-btn"
+            data-open-qv="${pid}"
+            title="Подробнее о товаре"
+          >
+            <i data-lucide="eye"></i>
+          </button>
+        </div>
+
+        ${
+          hasPhoto
+            ? `<img src="${escapeHtml(mainPhoto)}" alt="${escapeHtml(p.title)}" loading="lazy" />`
+            : `
+              <div class="product-illust-icon">
+                <i data-lucide="${escapeHtml(p.icon || 'heart')}"></i>
+              </div>
+              <span class="product-cat-chip">${catLabel}</span>
+            `
+        }
+      </div>
+
+      <div class="product-body">
+        <h3 class="product-title" data-open-qv="${pid}">${escapeHtml(p.title)}</h3>
+        <p class="product-desc">${escapeHtml(p.description)}</p>
+
+        ${
+          variants
+            ? `<select class="product-variant-select" id="${selectId}" data-variant-for="${pid}" data-price-target="${priceDomId}">
+                ${variants
+                  .map(
+                    (v, idx) =>
+                      `<option value="${idx}" data-price="${Number(v.price)}" ${idx === chosenVarIdx ? 'selected' : ''}>${escapeHtml(v.label)}</option>`
+                  )
+                  .join('')}
+              </select>`
+            : ''
+        }
+
+        <div class="product-footer">
+          <span class="product-price" id="${priceDomId}">${escapeHtml(shownPriceText)}</span>
+          <div class="product-actions">
+            <button
+              type="button"
+              class="btn-card-tg"
+              title="Заказать индивидуально в Telegram"
+              data-open-custom="${escapeHtml(p.title)}"
+            >
+              <i data-lucide="send"></i>
+            </button>
+
+            ${
+              currentInCart > 0
+                ? `<div class="inline-card-stepper">
+                    <button type="button" class="step-inline-btn" data-card-step-dec="${pid}" data-sel-id="${selectId}">−</button>
+                    <span class="step-inline-qty">${currentInCart}</span>
+                    <button type="button" class="step-inline-btn" data-card-step-inc="${pid}" data-sel-id="${selectId}">+</button>
+                  </div>`
+                : `<button type="button" class="btn-card-add" data-add-cart="${pid}" data-sel-id="${selectId}">
+                    <i data-lucide="plus"></i> В заказ
+                  </button>`
+            }
+          </div>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+// ==================== HOME FEATURED, OCCASION TABS & HORIZONTAL SCROLL SHELVES ====================
+function filterProductsByOccasion(products, occasion) {
+  if (!occasion || occasion === 'all') return products.slice(0, 8);
+  return products
+    .filter((p) => {
+      const slug = p.categorySlug || '';
+      const text = `${p.title || ''} ${p.description || ''} ${p.badge || ''}`.toLowerCase();
+      if (occasion === 'gifts') {
+        return (
+          slug === 'fotoalbomy-i-fotoknigi' ||
+          slug === 'polaroidy-i-fotomagnity' ||
+          slug === 'podarochnye-korobki-i-otkrytki' ||
+          /подар|бокс|альбом|полароид/i.test(text)
+        );
+      }
+      if (occasion === 'business') {
+        return (
+          slug === 'vizitki-i-flaery' ||
+          slug === 'nakleyki-kalendari-i-priglasheniya' ||
+          /бизнес|визитк|флаер|сертификат|логотип/i.test(text)
+        );
+      }
+      if (occasion === 'kids') {
+        return slug === 'igry-i-obuchayushchie-materialy' || /дет|игр|обуч|трекер|расписан/i.test(text);
+      }
+      if (occasion === 'pdf') {
+        return Boolean(p.isPdf || slug === 'pdf-format' || /pdf/i.test(text));
+      }
+      return true;
+    })
+    .slice(0, 8);
+}
+
+// ==================== БЕСКОНЕЧНАЯ ПРОКРУТКА (ленивая подгрузка карточек) ====================
+const feed = { homeCat: 'all', homeKey: '', homeLimit: 8, catKey: '', catLimit: 12 };
+
+function paintFeed({ grid, list, limit, ctx, sentinelId, onMore }) {
+  const shown = list.slice(0, limit);
+  const prev = Number(grid.dataset.painted || 0);
+  grid.innerHTML = shown.map((p) => buildProductCardHtml(p, ctx)).join('');
+  grid.dataset.painted = String(shown.length);
+
+  if (prev > 0 && shown.length > prev) {
+    grid.querySelectorAll('.product-card').forEach((card, i) => {
+      if (i >= prev) {
+        card.classList.add('card-enter');
+        card.style.animationDelay = `${((i - prev) % 12) * 40}ms`;
+      }
+    });
+  }
+
+  const sentinel = document.getElementById(sentinelId);
+  if (!sentinel) return;
+  if (sentinel._io) {
+    sentinel._io.disconnect();
+    sentinel._io = null;
+  }
+  const hasMore = list.length > shown.length;
+  sentinel.style.display = hasMore ? 'flex' : 'none';
+  if (!hasMore) return;
+
+  if ('IntersectionObserver' in window) {
+    let triggered = false;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && !triggered) {
+          triggered = true;
+          io.disconnect();
+          setTimeout(() => {
+            onMore();
+          }, 220);
+        }
+      },
+      { rootMargin: '60px 0px' }
+    );
+    io.observe(sentinel);
+    sentinel._io = io;
+  } else {
+    onMore();
+  }
+}
+
+function renderHomeCatChips() {
+  const box = document.getElementById('homeCatChips');
+  if (!box) return;
+  const chip = (slug, label) =>
+    `<button type="button" class="cat-chip ${feed.homeCat === slug ? 'active' : ''}" data-home-cat="${escapeHtml(slug)}">${escapeHtml(label)}</button>`;
+  const topCats = state.categories
+    .filter((c) => state.products.some((p) => p.categorySlug === c.slug))
+    .slice(0, 4);
+  const moreBtn =
+    state.categories.length > topCats.length
+      ? `<a href="/catalog" data-route="/catalog" class="cat-chip cat-chip-more">Все разделы →</a>`
+      : '';
+  box.innerHTML =
+    chip('all', 'Все') +
+    topCats.map((c) => chip(c.slug, c.shortName || c.name)).join('') +
+    moreBtn;
+}
+
+function renderHomeFeatured() {
+  const grid = document.getElementById('homeFeaturedGrid');
+  if (!grid) return;
+  renderHomeCatChips();
+
+  const list = state.products.filter((p) => feed.homeCat === 'all' || p.categorySlug === feed.homeCat);
+  if (list.length === 0) {
+    const isAll = feed.homeCat === 'all';
+    grid.innerHTML = `
+      <div style="grid-column: 1 / -1; background:#fff; border-radius:22px; padding:34px 20px; text-align:center; border:1.5px dashed var(--rose-200);">
+        <h3 style="font-family:var(--font-display); margin:0 0 8px; font-size:17px;">По вашему запросу ничего не найдено</h3>
+        <p style="color:var(--ink-600); margin:0 0 16px; font-size:13.5px;">Напишите нам в Telegram — подберём готовый вариант или изготовим заказ индивидуально!</p>
+        ${
+          isAll
+            ? `<button type="button" class="btn-primary" data-open-custom="Индивидуальный заказ">Написать в Telegram</button>`
+            : `<button type="button" class="btn-primary" data-home-cat="all">Показать все</button>`
+        }
+      </div>`;
+    grid.dataset.painted = '0';
+    const homeSentinel = document.getElementById('homeInfiniteSentinel');
+    if (homeSentinel) homeSentinel.style.display = 'none';
+    return;
+  }
+
+  const key = `${feed.homeCat}|${list.length}`;
+  if (key !== feed.homeKey) {
+    feed.homeKey = key;
+    feed.homeLimit = 8;
+    grid.dataset.painted = '0';
+  }
+
+  paintFeed({
+    grid,
+    list,
+    limit: feed.homeLimit,
+    ctx: 'home',
+    sentinelId: 'homeInfiniteSentinel',
+    onMore: () => {
+      feed.homeLimit += 8;
+      renderHomeFeatured();
+      refreshIcons();
+    }
+  });
+}
+
+function renderPdfPage() {
+  const spotBox = document.getElementById('pdfSpotlightList');
+  const fullGrid = document.getElementById('pdfPageProductsGrid');
+  const pdfItems = state.products.filter((p) => p.isPdf || p.categorySlug === 'pdf-format');
+
+  if (spotBox) {
+    spotBox.innerHTML = pdfItems
+      .slice(0, 3)
+      .map(
+        (p) => `
+        <div class="pdf-dark-item">
+          <div style="display:flex; align-items:center; gap:12px; min-width:0;">
+            <div class="tile-icon rose" style="flex-shrink:0;">
+              <i data-lucide="${escapeHtml(p.icon || 'file-text')}"></i>
+            </div>
+            <div style="min-width:0;">
+              <strong style="font-family:var(--font-display); font-size:14px; display:block;">${escapeHtml(p.title)}</strong>
+              <span style="font-size:12.5px; color:var(--rose-600); font-weight:800;">${escapeHtml(p.priceLabel)}</span>
+            </div>
+          </div>
+          <button type="button" class="btn-card-add" data-add-cart="${escapeHtml(p._id)}" style="flex-shrink:0;">
+            <i data-lucide="plus"></i> Выбрать
+          </button>
+        </div>
+      `
+      )
+      .join('');
+  }
+
+  if (fullGrid) {
+    fullGrid.innerHTML = pdfItems.map((p) => buildProductCardHtml(p, 'pdf')).join('');
+  }
+}
+
+// ==================== MARKETPLACE CATALOG (/catalog) & UZUM.UZ CATEGORY LIST ====================
+const CATEGORY_TONES = ['amber', 'purple', 'pink', 'peach', 'mint', 'sky', 'rose'];
+
+function getCategoryTone(c, idx = 0) {
+  if (c && c.themeColor && CATEGORY_TONES.includes(c.themeColor)) return c.themeColor;
+  return CATEGORY_TONES[idx % CATEGORY_TONES.length];
+}
+
+function isPdfCategory(c) {
+  return Boolean(c && (c.isPdf || c.slug === 'pdf-format'));
+}
+
+function renderUzumMobileCatalog() {
+  const featuredBox = document.getElementById('uzumFeaturedList');
+  const catsBox = document.getElementById('uzumCategoriesList');
+  if (!featuredBox || !catsBox) return;
+
+  const totalCount = state.products.length;
+  const q = (state.uzumSearchQuery || '').trim().toLowerCase();
+  const pdfCat = state.categories.find(isPdfCategory);
+  const pdfCount = pdfCat ? state.products.filter((p) => p.categorySlug === pdfCat.slug || p.isPdf).length : 0;
+
+  if (!q) {
+    featuredBox.style.display = '';
+    featuredBox.innerHTML = `
+      <div class="uzum-quick-pair">
+        <button type="button" class="uzum-quick-tile" data-uzum-open-cat="all">
+          <span class="uzum-quick-icon"><i data-lucide="layout-grid"></i></span>
+          <div>
+            <strong>Все товары</strong>
+            <span>${totalCount} позиций</span>
+          </div>
+        </button>
+
+        <button type="button" class="uzum-quick-tile" data-uzum-special="builder">
+          <span class="uzum-quick-icon gift"><i data-lucide="gift"></i></span>
+          <div>
+            <strong>Собрать бокс</strong>
+            <span>Скидка −10%</span>
+          </div>
+        </button>
+      </div>
+
+      ${
+        pdfCat
+          ? `<button type="button" class="uzum-pdf-card" data-uzum-open-cat="${escapeHtml(pdfCat.slug)}">
+              <span class="uzum-pdf-icon"><i data-lucide="file-down"></i></span>
+              <div class="uzum-pdf-copy">
+                <div class="uzum-pdf-top">
+                  <strong>${escapeHtml(pdfCat.name)}</strong>
+                  <span class="uzum-pdf-badge"><i data-lucide="zap"></i> 5 мин в TG</span>
+                </div>
+                <span>Электронные файлы без доставки — печать дома</span>
+              </div>
+              <span class="uzum-pdf-right">
+                <span class="uzum-pdf-count">${pdfCount}</span>
+                <i data-lucide="chevron-right"></i>
+              </span>
+            </button>`
+          : ''
+      }
+    `;
+  } else {
+    const matchedProductsCount = state.products.filter(
+      (p) =>
+        (p.title || '').toLowerCase().includes(q) ||
+        (p.description || '').toLowerCase().includes(q) ||
+        (p.categoryName || '').toLowerCase().includes(q)
+    ).length;
+    featuredBox.style.display = '';
+    featuredBox.innerHTML = `
+      <button type="button" class="uzum-featured-row" data-uzum-run-search="${escapeHtml(q)}">
+        <span class="uzum-featured-left">
+          <span class="uzum-featured-title">Показать товары по запросу «${escapeHtml(state.uzumSearchQuery)}»</span>
+        </span>
+        <span class="uzum-row-right">
+          <span class="uzum-count-pill">${matchedProductsCount}</span>
+          <i data-lucide="chevron-right"></i>
+        </span>
+      </button>
+    `;
+  }
+
+  const filteredCats = state.categories
+    .filter((c) => q || !isPdfCategory(c))
+    .map((c, idx) => {
+      const catProducts = state.products.filter((p) => p.categorySlug === c.slug);
+      const matchingProds = q
+        ? catProducts.filter(
+            (p) =>
+              (p.title || '').toLowerCase().includes(q) ||
+              (p.description || '').toLowerCase().includes(q) ||
+              (c.name || '').toLowerCase().includes(q)
+          )
+        : catProducts;
+      const catMatches = !q || (c.name || '').toLowerCase().includes(q) || matchingProds.length > 0;
+      return { c, idx, catProducts, matchingProds, catMatches };
+    })
+    .filter((item) => item.catMatches);
+
+  if (filteredCats.length === 0) {
+    catsBox.innerHTML = `
+      <div style="padding: 22px 16px; text-align: center; color: var(--ink-600); font-size: 13.5px;">
+        Категорий не найдено — нажмите строку выше для поиска по всем карточкам.
+      </div>
+    `;
+    return;
+  }
+
+  catsBox.innerHTML = filteredCats
+    .map(({ c, idx, catProducts }) => {
+      const tone = getCategoryTone(c, idx);
+      const isPdf = isPdfCategory(c);
+
+      return `
+        <button
+          type="button"
+          class="uzum-featured-row ${isPdf ? 'is-pdf-row' : ''}"
+          data-uzum-open-cat="${escapeHtml(c.slug)}"
+          title="Открыть категорию «${escapeHtml(c.name)}»"
+        >
+          <span class="uzum-cat-left">
+            <span class="uzum-cat-icon cat-tone-${tone}">
+              <i data-lucide="${escapeHtml(c.icon || 'sparkles')}"></i>
+            </span>
+            <span class="uzum-cat-name">${escapeHtml(c.name)}</span>
+          </span>
+          <span class="uzum-row-right">
+            ${isPdf ? `<span class="uzum-pdf-mini-tag">5 мин</span>` : ''}
+            <span class="uzum-count-pill">${catProducts.length}</span>
+            <i data-lucide="chevron-right"></i>
+          </span>
+        </button>
+      `;
+    })
+    .join('');
+}
+
+function renderCategories() {
+  const sideList = document.getElementById('catalogSidebarCats');
+  const mobileStrip = document.getElementById('mobileCategoryPills');
+  const activeTitleEl = document.getElementById('mobileActiveCatTitle');
+  const totalCount = state.products.length;
+
+  renderUzumMobileCatalog();
+
+  if (activeTitleEl) {
+    const activeCatObj = state.categories.find((c) => c.slug === state.activeCategory);
+    activeTitleEl.textContent = activeCatObj ? activeCatObj.name : `Все товары (${totalCount})`;
+  }
+
+  if (sideList) {
+    const allBtn = `
+      <button type="button" class="side-cat-btn ${state.activeCategory === 'all' ? 'active' : ''}" data-cat="all">
+        <span class="side-cat-btn-left">
+          <span class="side-cat-icon-tile cat-tone-rose"><i data-lucide="layout-grid"></i></span>
+          <span>Все товары</span>
+        </span>
+        <span class="side-cat-count">${totalCount}</span>
+      </button>
+    `;
+    const items = state.categories
+      .map((c, idx) => {
+        const cnt = state.products.filter((p) => p.categorySlug === c.slug).length;
+        const tone = getCategoryTone(c, idx);
+        const isPdf = isPdfCategory(c);
+        return `
+          <button type="button" class="side-cat-btn ${isPdf ? 'is-pdf-cat' : ''} ${state.activeCategory === c.slug ? 'active' : ''}" data-cat="${escapeHtml(c.slug)}">
+            <span class="side-cat-btn-left">
+              <span class="side-cat-icon-tile cat-tone-${tone}">
+                <i data-lucide="${escapeHtml(isPdf ? 'file-down' : c.icon || 'sparkles')}"></i>
+              </span>
+              <span>${escapeHtml(c.name)}</span>
+            </span>
+            ${isPdf ? `<span class="side-pdf-pill">5 мин</span>` : `<span class="side-cat-count">${cnt}</span>`}
+          </button>
+        `;
+      })
+      .join('');
+    sideList.innerHTML = allBtn + items;
+  }
+
+  if (mobileStrip) {
+    const allChip = `
+      <button type="button" class="m-cat-chip ${state.activeCategory === 'all' ? 'active' : ''}" data-cat="all">
+        <i data-lucide="layout-grid"></i>
+        <span>Все (${totalCount})</span>
+      </button>
+    `;
+    const chips = state.categories
+      .map((c) => {
+        const cnt = state.products.filter((p) => p.categorySlug === c.slug).length;
+        const shortTitle = c.shortName || c.name.split(' ')[0];
+        const isPdf = isPdfCategory(c);
+        return `
+          <button type="button" class="m-cat-chip ${isPdf ? 'is-pdf-cat' : ''} ${state.activeCategory === c.slug ? 'active' : ''}" data-cat="${escapeHtml(c.slug)}">
+            <i data-lucide="${escapeHtml(isPdf ? 'file-down' : c.icon || 'sparkles')}"></i>
+            <span>${escapeHtml(shortTitle)} (${cnt})</span>
+          </button>
+        `;
+      })
+      .join('');
+    mobileStrip.innerHTML = allChip + chips;
+  }
+}
+
+function renderProducts() {
+  const grid = document.getElementById('productsGrid');
+  const statusEl = document.getElementById('catalogStatusLine');
+  if (!grid) return;
+
+  grid.classList.toggle('list-mode', state.viewMode === 'list');
+
+  const q = state.searchQuery.trim().toLowerCase();
+  const qtag = state.catalogQuickTag || 'all';
+  let filtered = state.products.filter((p) => {
+    const matchCat = state.activeCategory === 'all' || p.categorySlug === state.activeCategory;
+    const matchFav = !state.onlyFavorites || state.favorites.includes(String(p._id));
+    const matchQuery =
+      !q ||
+      (p.title || '').toLowerCase().includes(q) ||
+      (p.description || '').toLowerCase().includes(q) ||
+      (p.categoryName || '').toLowerCase().includes(q);
+
+    let matchTag = true;
+    if (qtag === 'hits') {
+      matchTag = Boolean(p.badge && /хит|популяр|новинк|премиум/i.test(p.badge));
+    } else if (qtag === 'budget') {
+      matchTag = (Number(p.price) || 0) <= 35000;
+    } else if (qtag === 'gift') {
+      matchTag =
+        ['fotoalbomy-i-fotoknigi', 'polaroidy-i-fotomagnity', 'podarochnye-korobki-i-otkrytki'].includes(
+          p.categorySlug
+        ) || /подар|бокс/i.test(`${p.title} ${p.badge}`);
+    } else if (qtag === 'business') {
+      matchTag =
+        ['vizitki-i-flaery', 'nakleyki-kalendari-i-priglasheniya'].includes(p.categorySlug) ||
+        /бизнес|визитк|флаер/i.test(`${p.title} ${p.badge}`);
+    }
+
+    return matchCat && matchFav && matchQuery && matchTag;
+  });
+
+  if (state.sortBy === 'price_asc') {
+    filtered = [...filtered].sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+  } else if (state.sortBy === 'price_desc') {
+    filtered = [...filtered].sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0));
+  }
+
+  const pdfCatBanner = document.getElementById('catalogPdfBanner');
+  if (pdfCatBanner) {
+    pdfCatBanner.style.display = state.activeCategory === 'pdf-format' ? 'flex' : 'none';
+  }
+
+  if (statusEl) {
+    const catName =
+      state.activeCategory === 'all'
+        ? 'Все разделы'
+        : state.categories.find((c) => c.slug === state.activeCategory)?.name || 'Каталог';
+    const hasFilter = state.activeCategory !== 'all' || state.onlyFavorites || Boolean(q);
+    statusEl.innerHTML = `
+      <span>${escapeHtml(catName)} · Найдено: <strong>${filtered.length}</strong></span>
+      ${
+        hasFilter
+          ? `<button type="button" id="inlineResetCatBtn" style="border:none;background:transparent;color:var(--rose-600);font-weight:800;cursor:pointer;font-size:12.5px;">Сбросить фильтры</button>`
+          : ''
+      }
+    `;
+    document.getElementById('inlineResetCatBtn')?.addEventListener('click', resetCatalogFilters);
+  }
+
+  if (filtered.length === 0) {
+    const isEmptyStore = state.products.length === 0;
+    grid.innerHTML = `
+      <div style="grid-column: 1 / -1; background:#fff; border-radius:24px; padding:38px 20px; text-align:center; border:1.5px dashed var(--rose-200);">
+        <h3 style="font-family:var(--font-display); margin:0 0 8px;">По выбранным фильтрам ничего не найдено</h3>
+        <p style="color:var(--ink-600); margin:0 0 16px; font-size:14px;">Сбросьте фильтр или напишите нам в Telegram — изготовим ваш заказ индивидуально!</p>
+        ${
+          isEmptyStore
+            ? `<button type="button" class="btn-primary" data-open-custom="Индивидуальный заказ">Написать в Telegram</button>`
+            : `<button type="button" class="btn-primary" id="emptyResetCatBtn">Показать все товары</button>`
+        }
+      </div>`;
+    document.getElementById('emptyResetCatBtn')?.addEventListener('click', resetCatalogFilters);
+    grid.dataset.painted = '0';
+    const catSentinel = document.getElementById('catInfiniteSentinel');
+    if (catSentinel) catSentinel.style.display = 'none';
+    return;
+  }
+
+  const key = [state.activeCategory, q, qtag, state.sortBy, state.onlyFavorites, state.viewMode, filtered.length].join('|');
+  if (key !== feed.catKey) {
+    feed.catKey = key;
+    feed.catLimit = 12;
+    grid.dataset.painted = '0';
+  }
+
+  paintFeed({
+    grid,
+    list: filtered,
+    limit: feed.catLimit,
+    ctx: 'cat',
+    sentinelId: 'catInfiniteSentinel',
+    onMore: () => {
+      feed.catLimit += 12;
+      renderProducts();
+      refreshIcons();
+    }
+  });
+  refreshIcons();
+}
+
+function resetCatalogFilters() {
+  state.activeCategory = 'all';
+  state.catalogQuickTag = 'all';
+  state.searchQuery = '';
+  state.onlyFavorites = false;
+  const sInp = document.getElementById('catalogSearchInput');
+  if (sInp) sInp.value = '';
+  document.getElementById('toggleFavFilterBtn')?.classList.remove('active');
+  document.querySelectorAll('[data-qtag]').forEach((b) => b.classList.toggle('active', b.dataset.qtag === 'all'));
+  renderCategories();
+  renderProducts();
+  refreshIcons();
+}
+
+// ==================== MOBILE-FIRST PRICE LIST & CALCULATOR (/prices) ====================
+function getShortPriceTabTitle(title = '') {
+  const t = String(title).trim();
+  if (/визитк/i.test(t)) return 'Визитки и флаеры';
+  if (/фотокниг|альбом/i.test(t)) return 'Фотокниги';
+  if (/полароид|магнит/i.test(t)) return 'Полароиды и сувениры';
+  if (/бокс|коробк/i.test(t)) return 'Боксы и открытки';
+  if (/игр|обучен/i.test(t)) return 'Игры и календари';
+  if (/pdf/i.test(t)) return 'PDF материалы';
+  return t.split(',')[0].slice(0, 22);
+}
+
+function changePriceServiceStep(itemName, basePrice, delta) {
+  const pid = `price:${itemName}`;
+  const variant = 'По прайс-листу';
+  const key = `${pid}::${variant}`;
+  const idx = state.cart.findIndex((c) => c.key === key);
+
+  if (idx < 0 && delta > 0) {
+    pushCartItem(pid, itemName, variant, Number(basePrice) || 0, 1, false);
+    return;
+  }
+  if (idx >= 0) {
+    state.cart[idx].qty += delta;
+    if (state.cart[idx].qty <= 0) {
+      state.cart.splice(idx, 1);
+    }
+    saveCart();
+  }
+}
+
+function updatePriceCalculatorDock() {
+  const dock = document.getElementById('priceCalculatorDock');
+  const totalEl = document.getElementById('priceCalcTotalText');
+  const countEl = document.getElementById('priceCalcCountText');
+  if (!dock || !totalEl || !countEl) return;
+
+  const totalCount = state.cart.reduce((sum, i) => sum + (Number(i.qty) || 1), 0);
+  const totalSum = state.cart.reduce((sum, i) => sum + (Number(i.price) || 0) * (Number(i.qty) || 1), 0);
+
+  dock.classList.toggle('is-empty', totalCount === 0);
+  totalEl.textContent = formatPrice(totalSum);
+  countEl.textContent = totalCount === 0 ? 'Ничего не выбрано' : `В заказе: ${totalCount}`;
+}
+
+function renderPriceList() {
+  const nav = document.getElementById('priceTabsBar');
+  const stack = document.getElementById('priceListGrid');
+  if (!nav || !stack) return;
+
+  updatePriceCalculatorDock();
+
+  const groups = state.priceGroups || [];
+  const pq = state.priceSearch.trim().toLowerCase();
+  const totalServices = groups.reduce((acc, g) => acc + (g.items || []).length, 0);
+
+  const navBtn = (key, icon, label, count) => `
+    <button type="button" class="pr-nav-btn ${state.activePriceTab === key ? 'active' : ''}" data-ptab="${key}">
+      <i data-lucide="${escapeHtml(icon)}"></i>
+      <span class="n">${escapeHtml(label)}</span>
+      <em>${count}</em>
+    </button>`;
+
+  nav.innerHTML =
+    navBtn('all', 'layers', 'Все услуги', totalServices) +
+    groups.map((g, idx) => navBtn(String(idx), g.icon || 'tag', getShortPriceTabTitle(g.categoryTitle), (g.items || []).length)).join('');
+
+  const visible = groups
+    .map((g, idx) => ({ g, idx }))
+    .filter(({ idx }) => state.activePriceTab === 'all' || String(idx) === state.activePriceTab)
+    .map(({ g, idx }) => ({
+      ...g,
+      _idx: idx,
+      items: (g.items || []).filter(
+        (it) =>
+          !pq ||
+          (it.name || '').toLowerCase().includes(pq) ||
+          (it.details || '').toLowerCase().includes(pq) ||
+          (g.categoryTitle || '').toLowerCase().includes(pq)
+      )
+    }))
+    .filter((g) => g.items.length > 0);
+
+  if (visible.length === 0) {
+    stack.innerHTML = `<div class="pr-empty">Ничего не найдено. Попробуйте другое слово или напишите нам в Telegram.</div>`;
+    refreshIcons();
+    return;
+  }
+
+  stack.innerHTML = visible
+    .map((g) => {
+      const tone = CATEGORY_TONES[g._idx % CATEGORY_TONES.length];
+      return `
+      <section class="pr-group">
+        <header class="pr-group-head">
+          <span class="side-cat-icon-tile cat-tone-${tone}" style="width:40px;height:40px;border-radius:12px;flex-shrink:0;">
+            <i data-lucide="${escapeHtml(g.icon || 'tag')}"></i>
+          </span>
+          <div class="pr-group-title">
+            <h2>${escapeHtml(g.categoryTitle)}</h2>
+            ${g.note ? `<p>${escapeHtml(g.note)}</p>` : ''}
+          </div>
+          ${
+            g.catalogImage
+              ? `<button type="button" class="pr-poster" title="Фото-лист" data-lightbox-src="${escapeHtml(g.catalogImage)}" data-lightbox-title="${escapeHtml(g.categoryTitle)}">
+                  <img src="${escapeHtml(g.catalogImage)}" alt="" loading="lazy" />
+                </button>`
+              : ''
+          }
+        </header>
+        <div class="pr-rows">
+          ${g.items
+            .map((item) => {
+              const pid = `price:${item.name}`;
+              const qty = getProductCartQty(pid, 'По прайс-листу');
+              const val = Number(item.basePrice || 0);
+              return `
+              <div class="pr-row ${qty > 0 ? 'is-in' : ''}">
+                <div class="pr-row-info">
+                  <div class="pr-row-name">${escapeHtml(item.name)}</div>
+                  ${item.details ? `<div class="pr-row-spec">${escapeHtml(item.details)}</div>` : ''}
+                </div>
+                <div class="pr-row-price">${escapeHtml(item.priceLabel)}</div>
+                <div class="pr-row-ctl">
+                  ${
+                    qty > 0
+                      ? `<div class="inline-card-stepper">
+                          <button type="button" class="step-inline-btn" data-price-step-dec="${escapeHtml(item.name)}" data-price-val="${val}">−</button>
+                          <span class="step-inline-qty">${qty}</span>
+                          <button type="button" class="step-inline-btn" data-price-step-inc="${escapeHtml(item.name)}" data-price-val="${val}">+</button>
+                        </div>`
+                      : `<button type="button" class="pr-add" title="Добавить в заказ" aria-label="Добавить" data-quick-price-item="${escapeHtml(item.name)}" data-quick-price-val="${val}">
+                          <i data-lucide="plus"></i>
+                        </button>`
+                  }
+                </div>
+              </div>`;
+            })
+            .join('')}
+        </div>
+      </section>`;
+    })
+    .join('');
+
+  refreshIcons();
+}
+
+// ==================== SHEETS SWIPER GALLERY ====================
+function renderSheetsSwiper() {
+  const wrapper = document.getElementById('sheetsSwiperWrapper');
+  if (!wrapper) return;
+
+  const sheets = state.catalogGallerySheets || [];
+  wrapper.innerHTML = sheets
+    .map(
+      (s) => `
+      <div class="swiper-slide">
+        <div class="sheet-slide-card" data-lightbox-src="${escapeHtml(s.image)}" data-lightbox-title="${escapeHtml(s.title)}">
+          <img src="${escapeHtml(s.image)}" alt="${escapeHtml(s.title)}" loading="lazy" />
+          <span>${escapeHtml(s.title)}</span>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+
+  if (state.sheetsSwiper) state.sheetsSwiper.destroy(true, true);
+  if (window.Swiper && sheets.length > 0) {
+    state.sheetsSwiper = new window.Swiper('#sheetsSwiper', {
+      slidesPerView: 2.15,
+      spaceBetween: 10,
+      loop: sheets.length > 4,
+      speed: 650,
+      autoplay: {
+        delay: 2600,
+        disableOnInteraction: false,
+        pauseOnMouseEnter: true
+      },
+      pagination: { el: '#sheetsPagination', clickable: true },
+      navigation: { prevEl: '#sheetsPrevBtn', nextEl: '#sheetsNextBtn' },
+      breakpoints: {
+        640: { slidesPerView: 3.3, spaceBetween: 14 },
+        960: { slidesPerView: 4.5, spaceBetween: 16 },
+        1200: { slidesPerView: 5.5, spaceBetween: 18 }
+      }
+    });
+  }
+}
+
+// ==================== PRODUCT QUICK-VIEW MODAL ====================
+function openQuickView(productId) {
+  const p = state.products.find((x) => String(x._id) === String(productId));
+  if (!p) return;
+
+  const modal = document.getElementById('quickViewModal');
+  const titleEl = document.getElementById('qvTitle');
+  const bodyEl = document.getElementById('qvBody');
+  if (!modal || !bodyEl) return;
+
+  titleEl.textContent = p.title;
+  const variants = Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : null;
+  const photos = getProductPhotos(p);
+  let activePhotoIdx = 0;
+  let chosenIdx = 0;
+  let qty = Number(p.minQty) > 1 ? Number(p.minQty) : 1;
+
+  const getActivePrice = () => (variants ? Number(variants[chosenIdx]?.price || p.price) : Number(p.price || 0));
+
+  const renderQvContent = () => {
+    const unitPrice = getActivePrice();
+    const sheetOrPhoto = photos[activePhotoIdx] || photos[0] || '';
+
+    bodyEl.innerHTML = `
+      <div class="qv-grid">
+        <div>
+          <div class="product-visual theme-${escapeHtml(p.themeColor || 'pink')} ${sheetOrPhoto ? 'has-photo' : ''}" style="height:250px; margin-bottom:10px;" ${sheetOrPhoto ? `data-lightbox-src="${escapeHtml(sheetOrPhoto)}" data-lightbox-title="${escapeHtml(p.title)}"` : ''}>
+            ${
+              sheetOrPhoto
+                ? `<img src="${escapeHtml(sheetOrPhoto)}" alt="${escapeHtml(p.title)}" style="width:100%;height:100%;object-fit:cover;border-radius:16px;" />`
+                : `<div class="product-illust-icon"><i data-lucide="${escapeHtml(p.icon || 'heart')}"></i></div>`
+            }
+          </div>
+          ${
+            photos.length > 1
+              ? `<div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:8px;">
+                  ${photos
+                    .map(
+                      (url, pIdx) => `
+                      <button
+                        type="button"
+                        data-qv-photo="${pIdx}"
+                        style="width:54px;height:54px;border-radius:11px;overflow:hidden;border:2px solid ${
+                          pIdx === activePhotoIdx ? 'var(--rose-500)' : '#edd2de'
+                        };padding:0;background:#fff;cursor:pointer;flex-shrink:0;"
+                      >
+                        <img src="${escapeHtml(url)}" alt="" style="width:100%;height:100%;object-fit:cover;" />
+                      </button>`
+                    )
+                    .join('')}
+                </div>`
+              : ''
+          }
+          ${
+            sheetOrPhoto
+              ? `<button type="button" class="btn-soft-tg" style="width:100%; padding:10px; font-size:12.5px;" data-lightbox-src="${escapeHtml(sheetOrPhoto)}" data-lightbox-title="${escapeHtml(p.title)}">
+                  <i data-lucide="zoom-in"></i> Открыть фото крупно
+                </button>`
+              : ''
+          }
+        </div>
+
+        <div>
+          ${p.badge ? `<span class="eyebrow" style="margin-bottom:8px;">${escapeHtml(p.badge)}</span>` : ''}
+          <p style="margin:0 0 12px; font-size:13.5px; color:var(--ink-600);">${escapeHtml(p.description)}</p>
+
+          ${
+            Array.isArray(p.features) && p.features.length > 0
+              ? `<div style="display:grid; gap:6px; margin-bottom:14px; font-size:13px;">
+                  ${p.features
+                    .map(
+                      (f) => `
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <i data-lucide="check-circle-2" style="width:15px;height:15px;color:var(--rose-500);flex-shrink:0;"></i>
+                      <span>${escapeHtml(f)}</span>
+                    </div>`
+                    )
+                    .join('')}
+                </div>`
+              : ''
+          }
+
+          ${
+            variants
+              ? `<div style="font-size:12px; font-weight:800; color:var(--ink-600); margin-bottom:6px;">Выберите вариант:</div>
+                 <div class="qv-variant-chips">
+                   ${variants
+                     .map(
+                       (v, i) => `
+                       <button type="button" class="qv-chip ${i === chosenIdx ? 'active' : ''}" data-qv-var="${i}">
+                         <span>${escapeHtml(v.label)}</span>
+                         <strong>${formatPrice(v.price)}</strong>
+                       </button>
+                     `
+                     )
+                     .join('')}
+                 </div>`
+              : ''
+          }
+
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 14px; background:var(--rose-50); border-radius:14px; margin-bottom:14px;">
+            <div class="qty-controls">
+              <button type="button" class="qty-btn" id="qvDecBtn"><i data-lucide="minus" style="width:13px;height:13px;"></i></button>
+              <strong style="min-width:30px; text-align:center;">${qty}</strong>
+              <button type="button" class="qty-btn" id="qvIncBtn"><i data-lucide="plus" style="width:13px;height:13px;"></i></button>
+            </div>
+            <strong style="font-family:var(--font-display); font-size:17.5px; color:var(--rose-600);">
+              ${formatPrice(unitPrice * qty)}
+            </strong>
+          </div>
+
+          <div style="display:grid; gap:8px;">
+            <button type="button" class="btn-primary" id="qvAddCartBtn" style="width:100%;">
+              <i data-lucide="shopping-bag"></i> Добавить в заказ
+            </button>
+            <button type="button" class="btn-tg-solid" id="qvCustomTgBtn" style="width:100%;">
+              <i data-lucide="send"></i> Заказать индивидуально в Telegram
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    refreshIcons();
+
+    bodyEl.querySelectorAll('[data-qv-photo]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activePhotoIdx = Number(btn.dataset.qvPhoto) || 0;
+        renderQvContent();
+      });
+    });
+
+    bodyEl.querySelectorAll('[data-qv-var]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        chosenIdx = Number(btn.dataset.qvVar) || 0;
+        renderQvContent();
+      });
+    });
+
+    document.getElementById('qvDecBtn')?.addEventListener('click', () => {
+      qty = Math.max(1, qty - 1);
+      renderQvContent();
+    });
+    document.getElementById('qvIncBtn')?.addEventListener('click', () => {
+      qty += 1;
+      renderQvContent();
+    });
+
+    document.getElementById('qvAddCartBtn')?.addEventListener('click', () => {
+      const vLabel = variants ? variants[chosenIdx]?.label || '' : '';
+      pushCartItem(String(p._id), p.title, vLabel, getActivePrice(), qty, Boolean(p.isCustomOnly));
+      modal.classList.remove('open');
+    });
+
+    document.getElementById('qvCustomTgBtn')?.addEventListener('click', () => {
+      const vLabel = variants ? variants[chosenIdx]?.label || '' : '';
+      pushCartItem(String(p._id), p.title, vLabel, getActivePrice(), qty, true);
+      modal.classList.remove('open');
+      openCartModal(`${p.title}${vLabel ? ` (${vLabel})` : ''}`);
+    });
+  };
+
+  renderQvContent();
+  modal.classList.add('open');
+}
+
+// ==================== GIFT BOX BUILDER ====================
+function initGiftBuilder() {
+  const wrap = document.getElementById('giftBuilderOptions');
+  if (!wrap) return;
+
+  const recalc = () => {
+    const inputs = Array.from(wrap.querySelectorAll('input[type="checkbox"]'));
+    inputs.forEach((inp) => inp.closest('.builder-item')?.classList.toggle('checked', inp.checked));
+
+    const chosen = inputs
+      .filter((i) => i.checked)
+      .map((i) => ({ name: i.dataset.bname, price: Number(i.value) || 0 }));
+
+    const rawSum = chosen.reduce((s, x) => s + x.price, 0);
+    const hasDiscount = chosen.length >= 3;
+    const finalSum = hasDiscount ? Math.round(rawSum * 0.9) : rawSum;
+
+    const totalEl = document.getElementById('builderTotalDisplay');
+    const hintWrap = document.getElementById('builderDiscountHint');
+    const hintText = document.getElementById('builderDiscountText');
+    const listEl = document.getElementById('builderSelectedList');
+
+    if (totalEl) totalEl.textContent = formatPrice(finalSum);
+    if (hintText && hintWrap) {
+      hintText.textContent = hasDiscount
+        ? `Скидка −10% за комбо из ${chosen.length} позиций применена!`
+        : 'Добавьте от 3 позиций для скидки −10%';
+      hintWrap.style.color = hasDiscount ? '#6ee7b7' : '#fbcfe8';
+    }
+    if (listEl) {
+      listEl.innerHTML = chosen.length
+        ? chosen
+            .map(
+              (c) => `
+            <div style="display:flex;align-items:center;gap:7px;">
+              <i data-lucide="check" style="width:14px;height:14px;color:#ff8fb8;flex-shrink:0;"></i>
+              <span>${escapeHtml(c.name)}</span>
+            </div>`
+            )
+            .join('')
+        : '<div>Выберите хотя бы один элемент набора</div>';
+      refreshIcons();
+    }
+
+    return { chosen, finalSum, hasDiscount };
+  };
+
+  wrap.addEventListener('change', recalc);
+  recalc();
+
+  const handleBundleAction = (openTg) => {
+    const { chosen, finalSum, hasDiscount } = recalc();
+    if (!chosen.length) {
+      showToast('Выберите хотя бы 1 позицию для набора');
+      return;
+    }
+    const details = chosen.map((c) => c.name).join(' + ') + (hasDiscount ? ' [Скидка -10%]' : '');
+    pushCartItem('gift-builder', 'Собранный подарочный бокс Memory Print', details, finalSum, 1, true);
+    if (openTg) {
+      openCartModal(`Собранный бокс: ${details}`);
+    }
+  };
+
+  document.getElementById('addBuilderBundleBtn')?.addEventListener('click', () => handleBundleAction(false));
+  document.getElementById('tgBuilderBundleBtn')?.addEventListener('click', () => handleBundleAction(true));
+}
+
+// ==================== FAVORITES & CART ====================
+function toggleFavorite(productId) {
+  const id = String(productId);
+  const idx = state.favorites.indexOf(id);
+  if (idx >= 0) {
+    state.favorites.splice(idx, 1);
+    showToast('Убрано из избранного');
+  } else {
+    state.favorites.push(id);
+    showToast('Добавлено в избранное');
+  }
+  localStorage.setItem('mp_favs_v2', JSON.stringify(state.favorites));
+  updateFavBadge();
+  renderAllProductViews();
+  refreshIcons();
+}
+
+function updateFavBadge() {
+  const el = document.getElementById('favCountBadge');
+  if (!el) return;
+  const n = state.favorites.length;
+  el.textContent = String(n);
+  el.style.display = n > 0 ? 'grid' : 'none';
+}
+
+function saveCart() {
+  localStorage.setItem('mp_cart_v1', JSON.stringify(state.cart));
+  updateCartBadges();
+  renderHomeFeatured();
+  renderProducts();
+  renderPdfPage();
+  renderPriceList();
+  refreshIcons();
+}
+
+function updateCartBadges() {
+  const count = state.cart.reduce((sum, i) => sum + (Number(i.qty) || 1), 0);
+  const b1 = document.getElementById('cartCountBadge');
+  const b2 = document.getElementById('mobileTabCartCount');
+  if (b1) b1.textContent = String(count);
+  if (b2) b2.textContent = String(count);
+}
+
+function pushCartItem(productId, title, variant, price, qty = 1, isCustomOnly = false) {
+  const key = `${productId}::${variant}`;
+  const existing = state.cart.find((c) => c.key === key);
+  if (existing) {
+    existing.qty += qty;
+  } else {
+    state.cart.push({ key, productId, title, variant, price: Number(price) || 0, qty, isCustomOnly });
+  }
+  saveCart();
+  showToast(`«${title}» добавлен в заказ`);
+}
+
+function resolveCardVariant(productId, selId = '') {
+  const product = state.products.find((p) => String(p._id) === String(productId));
+  if (!product) return null;
+  let variantLabel = '';
+  let unitPrice = Number(product.price) || 0;
+  const selectEl = selId ? document.getElementById(selId) : document.querySelector(`[data-variant-for="${productId}"]`);
+  if (selectEl && Array.isArray(product.variants) && product.variants[selectEl.value]) {
+    const chosen = product.variants[selectEl.value];
+    variantLabel = chosen.label;
+    unitPrice = Number(chosen.price) || unitPrice;
+  } else if (Array.isArray(product.variants) && product.variants[0]) {
+    variantLabel = product.variants[0].label;
+    unitPrice = Number(product.variants[0].price) || unitPrice;
+  }
+  return { product, variantLabel, unitPrice };
+}
+
+function addProductCardToCart(productId, selId = '') {
+  const resolved = resolveCardVariant(productId, selId);
+  if (!resolved) return;
+  const { product, variantLabel, unitPrice } = resolved;
+  const startQty = Number(product.minQty) > 1 ? Number(product.minQty) : 1;
+  pushCartItem(String(product._id), product.title, variantLabel, unitPrice, startQty, Boolean(product.isCustomOnly));
+}
+
+function changeProductCardStep(productId, selId, delta) {
+  const resolved = resolveCardVariant(productId, selId);
+  if (!resolved) return;
+  const { product, variantLabel } = resolved;
+  const key = `${product._id}::${variantLabel}`;
+  const idx = state.cart.findIndex((c) => c.key === key);
+  if (idx < 0) return;
+  state.cart[idx].qty += delta;
+  if (state.cart[idx].qty <= 0) {
+    state.cart.splice(idx, 1);
+  }
+  saveCart();
+}
+
+function isCartItemPdf(item) {
+  if (!item) return false;
+  if (item.isPdf) return true;
+  if (/pdf/i.test(String(item.title || '')) || /pdf/i.test(String(item.variant || ''))) return true;
+  const prod = state.products.find((p) => String(p._id) === String(item.productId));
+  return Boolean(prod && (prod.isPdf || prod.categorySlug === 'pdf-format'));
+}
+
+function getCartPdfState() {
+  if (!state.cart.length) return { hasPdf: false, allPdf: false };
+  const pdfFlags = state.cart.map(isCartItemPdf);
+  return {
+    hasPdf: pdfFlags.some(Boolean),
+    allPdf: pdfFlags.every(Boolean)
+  };
+}
+
+function syncOrderModeUI(isCustom) {
+  const customCheck = document.getElementById('orderIsCustom');
+  if (customCheck) customCheck.checked = Boolean(isCustom);
+
+  const { hasPdf, allPdf } = getCartPdfState();
+  const pdfCh = state.pdfChannel || 'telegram';
+
+  const pdfPanel = document.getElementById('pdfCheckoutPanel');
+  const pdfDesc = document.getElementById('pdfCheckoutDesc');
+  const tgHandleWrap = document.getElementById('pdfTgUsernameWrap');
+  const physFields = document.getElementById('physicalDeliveryFields');
+  const cityWrap = document.getElementById('orderCityFieldWrap');
+  const delivWrap = document.getElementById('orderDeliveryFieldWrap');
+  const designToggleWrap = document.getElementById('coDesignToggleWrap');
+  const citySel = document.getElementById('orderCity');
+  const delivSel = document.getElementById('orderDelivery');
+  const step2Label = document.getElementById('checkoutStep2Label');
+
+  if (pdfPanel) {
+    pdfPanel.style.display = hasPdf ? 'block' : 'none';
+    if (pdfDesc) {
+      pdfDesc.textContent = allPdf
+        ? 'Доставка курьером не нужна — отправим готовые PDF-файлы сразу в мессенджер.'
+        : 'В заказе есть PDF — файлы отправим сразу в чат, а печатные товары доставим по адресу ниже.';
+    }
+  }
+  if (tgHandleWrap) {
+    tgHandleWrap.style.display = pdfCh === 'telegram' ? '' : 'none';
+  }
+  document.querySelectorAll('[data-pdf-ch]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.pdfCh === pdfCh);
+  });
+
+  if (allPdf) {
+    if (citySel) citySel.value = 'Только онлайн (PDF формат)';
+    if (delivSel) delivSel.value = 'Онлайн в Telegram / WhatsApp (для PDF)';
+    if (physFields) physFields.style.display = 'none';
+    if (cityWrap) cityWrap.style.display = 'none';
+    if (delivWrap) delivWrap.style.display = 'none';
+    if (designToggleWrap) designToggleWrap.style.display = 'none';
+    if (step2Label) step2Label.textContent = 'Куда отправить PDF';
+  } else {
+    if (physFields) physFields.style.display = '';
+    if (cityWrap) cityWrap.style.display = '';
+    if (delivWrap) delivWrap.style.display = '';
+    if (designToggleWrap) designToggleWrap.style.display = '';
+    if (step2Label) step2Label.textContent = 'Как получить';
+    if (citySel && citySel.value === 'Только онлайн (PDF формат)') {
+      citySel.value = 'г. Бухара';
+    }
+    if (delivSel && delivSel.value === 'Онлайн в Telegram / WhatsApp (для PDF)') {
+      delivSel.value = 'Курьер / Яндекс по Бухаре';
+    }
+  }
+
+  const primaryBtn = document.getElementById('checkoutPrimarySubmitBtn');
+  const submitTxt = document.getElementById('checkoutPrimarySubmitText');
+  const tgSecondaryBtn = document.getElementById('submitViaTelegramBtn');
+  if (submitTxt) {
+    if (allPdf) {
+      submitTxt.textContent = pdfCh === 'whatsapp' ? 'Получить PDF в WhatsApp' : 'Получить PDF в Telegram';
+    } else if (isCustom) {
+      submitTxt.textContent = 'Отправить заказ в ТГ-бот';
+    } else {
+      submitTxt.textContent = 'Подтвердить заказ';
+    }
+  }
+  if (primaryBtn) {
+    primaryBtn.classList.toggle('tg-active-submit', Boolean(allPdf ? pdfCh === 'telegram' : isCustom));
+    primaryBtn.classList.toggle('wa-active-submit', Boolean(allPdf && pdfCh === 'whatsapp'));
+  }
+  if (tgSecondaryBtn) {
+    tgSecondaryBtn.style.display = allPdf || isCustom ? 'none' : 'inline-flex';
+  }
+}
+
+function syncCheckoutSubmitState() {
+  const primaryBtn = document.getElementById('checkoutPrimarySubmitBtn');
+  const tgBtn = document.getElementById('submitViaTelegramBtn');
+  const nameVal = (document.getElementById('orderName')?.value || '').trim();
+  const phoneDigits = String(document.getElementById('orderPhone')?.value || '').replace(/\D/g, '');
+  const canSubmit = state.cart.length > 0 && nameVal.length > 0 && phoneDigits.length >= 9;
+
+  if (primaryBtn) primaryBtn.disabled = !canSubmit;
+  if (tgBtn) tgBtn.disabled = !canSubmit;
+}
+
+function renderCartModal() {
+  const listEl = document.getElementById('cartItemsContainer');
+  const sumEl = document.getElementById('cartTotalSum');
+  const countPill = document.getElementById('checkoutItemsCountPill');
+  const clearBtn = document.getElementById('clearCartAllBtn');
+  const customCheck = document.getElementById('orderIsCustom');
+  if (!listEl || !sumEl) return;
+
+  const totalCount = state.cart.reduce((s, i) => s + (Number(i.qty) || 1), 0);
+  if (countPill) countPill.textContent = `${totalCount} поз.`;
+  if (clearBtn) clearBtn.style.display = state.cart.length > 0 ? 'inline-flex' : 'none';
+
+  if (state.cart.length === 0) {
+    listEl.innerHTML = `
+      <div style="padding:12px 14px; border-radius:13px; background:var(--rose-50); border:1px dashed var(--rose-200); text-align:center; color:var(--ink-600); font-size:12.5px;">
+        Корзина пуста — добавьте товары из каталога или прайс-листа, чтобы оформить заказ.
+      </div>`;
+    sumEl.textContent = '0 сум';
+    syncCheckoutSubmitState();
+    return;
+  }
+
+  let total = 0;
+  let hasCustom = false;
+
+  listEl.innerHTML = state.cart
+    .map((item, idx) => {
+      const line = (Number(item.price) || 0) * (Number(item.qty) || 1);
+      total += line;
+      if (item.isCustomOnly) hasCustom = true;
+
+      return `
+        <div class="cart-item-card">
+          <div class="cart-item-top">
+            <div class="cart-item-title-wrap">
+              <strong class="cart-item-title">${escapeHtml(item.title)}</strong>
+              ${item.variant ? `<span class="cart-item-variant">${escapeHtml(item.variant)}</span>` : ''}
+            </div>
+            <button type="button" class="cart-item-del-btn" data-cart-del="${idx}" title="Убрать из заказа" aria-label="Удалить">
+              <i data-lucide="x"></i>
+            </button>
+          </div>
+
+          <div class="cart-item-bottom">
+            <span class="cart-item-price">${formatPrice(line)}</span>
+            <div class="qty-controls">
+              <button type="button" class="qty-btn" data-cart-dec="${idx}" aria-label="Меньше">
+                <i data-lucide="minus" style="width:12px;height:12px;"></i>
+              </button>
+              <span style="font-weight:800; min-width:20px; text-align:center; font-size:12.5px;">${item.qty}</span>
+              <button type="button" class="qty-btn" data-cart-inc="${idx}" aria-label="Больше">
+                <i data-lucide="plus" style="width:12px;height:12px;"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  sumEl.textContent = formatPrice(total);
+  const { hasPdf } = getCartPdfState();
+  if (hasPdf) {
+    // Если в корзине есть PDF формат — сразу автоматически выбирается Telegram!
+    syncOrderModeUI(true);
+  } else if (hasCustom && customCheck && !customCheck.dataset.touched) {
+    syncOrderModeUI(true);
+  } else if (customCheck) {
+    syncOrderModeUI(customCheck.checked);
+  }
+  syncCheckoutSubmitState();
+  refreshIcons();
+}
+
+function openCartModal(prefillTopic = '') {
+  const modal = document.getElementById('cartModal');
+  const customCheck = document.getElementById('orderIsCustom');
+  const notesEl = document.getElementById('orderNotes');
+
+  if (prefillTopic) {
+    if (customCheck) {
+      customCheck.checked = true;
+      customCheck.dataset.touched = '1';
+    }
+    syncOrderModeUI(true);
+    if (notesEl && !notesEl.value.includes(prefillTopic)) {
+      notesEl.value = `${prefillTopic}`;
+    }
+  } else if (customCheck) {
+    syncOrderModeUI(customCheck.checked);
+  }
+
+  renderCartModal();
+  modal.classList.add('open');
+  refreshIcons();
+}
+
+function buildTelegramOrderLink(orderData, orderNumber) {
+  const tgUser = (state.settings.telegram || 'memoryprint_uz').replace(/^@/, '');
+  const lines = [
+    `Здравствуйте, Memory Print! Заказ ${orderNumber}:`,
+    `• Имя: ${orderData.customerName}`,
+    `• Телефон: ${orderData.phone}`,
+    `• Город: ${orderData.city}${orderData.deliveryMethod ? ` (${orderData.deliveryMethod})` : ''}`
+  ];
+
+  if (orderData.items && orderData.items.length > 0) {
+    lines.push('\nВыбранные позиции:');
+    orderData.items.forEach((it, idx) => {
+      lines.push(
+        `${idx + 1}) ${it.title}${it.variant ? ` [${it.variant}]` : ''} x ${it.qty} — ${formatPrice(it.price * it.qty)}`
+      );
+    });
+    lines.push(`Итого: ${formatPrice(orderData.totalAmount)}`);
+  }
+
+  if (orderData.isCustomDesign) {
+    const { hasPdf, allPdf } = getCartPdfState();
+    if (allPdf) {
+      lines.push('\nФормат заказа: Электронные PDF-файлы (отправить готовые PDF в этот чат Telegram)');
+    } else if (hasPdf) {
+      lines.push('\nФормат заказа: В заказе есть электронные PDF-файлы + печатная продукция');
+    } else {
+      lines.push('\nИндивидуальный дизайн: Да (пришлю фото / макет в этом чате)');
+    }
+  }
+  if (orderData.customDetails) {
+    lines.push(`Пожелания: ${orderData.customDetails}`);
+  }
+
+  return `https://t.me/${tgUser}?text=${encodeURIComponent(lines.join('\n'))}`;
+}
+
+async function submitOrder(forceTelegram = false) {
+  const name = document.getElementById('orderName').value.trim();
+  const phone = document.getElementById('orderPhone').value.trim();
+  const city = document.getElementById('orderCity')?.value || 'г. Бухара';
+  const deliveryMethod = document.getElementById('orderDelivery')?.value || '';
+  const { hasPdf, allPdf } = getCartPdfState();
+  const pdfCh = state.pdfChannel || 'telegram';
+  const tgHandle = (document.getElementById('orderTelegramHandle')?.value || '').trim();
+  const isCustomDesign = forceTelegram || allPdf || document.getElementById('orderIsCustom').checked;
+  const rawNotes = document.getElementById('orderNotes').value.trim();
+  const customDetails = [
+    hasPdf ? `PDF отправка: ${pdfCh === 'whatsapp' ? 'WhatsApp' : 'Telegram'}${tgHandle ? ` (${tgHandle})` : ''}` : '',
+    rawNotes
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  if (state.cart.length === 0) {
+    showToast('Добавьте хотя бы один товар в корзину');
+    return;
+  }
+
+  const phoneDigits = String(phone || '').replace(/\D/g, '');
+  if (!name || phoneDigits.length < 9) {
+    showToast('Пожалуйста, укажите имя и корректный номер телефона');
+    return;
+  }
+
+  const totalAmount = state.cart.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 1), 0);
+  const payload = {
+    customerName: name,
+    phone,
+    telegram: tgHandle,
+    city,
+    deliveryMethod: allPdf ? `Онлайн (${pdfCh === 'whatsapp' ? 'WhatsApp' : 'Telegram'} · PDF)` : deliveryMethod,
+    isCustomDesign,
+    customDetails,
+    items: state.cart.map((c) => ({
+      productId: c.productId,
+      title: c.title,
+      variant: c.variant,
+      price: c.price,
+      qty: c.qty
+    })),
+    totalAmount,
+    channel: allPdf ? pdfCh : isCustomDesign ? 'telegram' : 'site'
+  };
+
+  try {
+    const res = await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const result = await res.json();
+    if (!res.ok) throw new Error(result.error || 'Ошибка отправки');
+
+    const orderNum = result.order?.orderNumber || 'MP-NEW';
+    const tgLink = buildTelegramOrderLink(payload, orderNum);
+    const waPhone = (state.settings.whatsapp || '998930005338').replace(/[^\d]/g, '');
+    const waText = decodeURIComponent(tgLink.split('?text=')[1] || '');
+    const waLink = `https://wa.me/${waPhone}?text=${encodeURIComponent(waText)}`;
+
+    state.cart = [];
+    saveCart();
+    document.getElementById('checkoutForm').reset();
+    document.getElementById('cartModal').classList.remove('open');
+    fireConfetti();
+
+    if (forceTelegram) {
+      showToast(`Заявка ${orderNum} сохранена! Открываем Telegram`);
+      window.open(tgLink, '_blank', 'noopener');
+    } else if (allPdf && pdfCh === 'whatsapp') {
+      showToast(`PDF-заявка ${orderNum} принята и отправлена в ТГ-бот!`);
+    } else if (isCustomDesign) {
+      showToast(`Заказ ${orderNum} принят и отправлен в ТГ-бот!`);
+    } else {
+      showToast(`Спасибо! Заказ ${orderNum} принят`);
+    }
+  } catch (err) {
+    showToast(err.message || 'Не удалось отправить заказ');
+  }
+}
+
+// ==================== LIGHTBOX ====================
+function openLightbox(src, title = '') {
+  const modal = document.getElementById('lightboxModal');
+  const img = document.getElementById('lightboxImg');
+  const cap = document.getElementById('lightboxCaption');
+  if (!modal || !img) return;
+  img.src = src;
+  if (cap) cap.textContent = title;
+  modal.classList.add('open');
+}
+
+// ==================== EVENT LISTENERS ====================
+function bindStaticEvents() {
+  const mobileDrawer = document.getElementById('mobileDrawer');
+  const mobileBackdrop = document.getElementById('mobileBackdrop');
+  const closeMobile = () => {
+    mobileDrawer?.classList.remove('open');
+    mobileBackdrop?.classList.remove('open');
+  };
+
+  document.getElementById('openMobileMenuBtn')?.addEventListener('click', () => {
+    mobileDrawer?.classList.add('open');
+    mobileBackdrop?.classList.add('open');
+  });
+  document.getElementById('closeMobileMenuBtn')?.addEventListener('click', closeMobile);
+  mobileBackdrop?.addEventListener('click', closeMobile);
+
+  document.getElementById('mobileCustomOrderBtn')?.addEventListener('click', () => {
+    closeMobile();
+    openCartModal('Индивидуальный дизайн');
+  });
+
+  document.getElementById('toggleMobileHeroBtn')?.addEventListener('click', () => {
+    const shell = document.getElementById('heroShellBox');
+    const txt = document.getElementById('toggleMobileHeroText');
+    if (!shell) return;
+    const expanded = shell.classList.toggle('mobile-expanded');
+    if (txt) txt.textContent = expanded ? 'Свернуть описание' : 'Подробнее о студии';
+  });
+
+  document.getElementById('openCartBtn')?.addEventListener('click', () => openCartModal());
+  document.getElementById('mobileTabCartBtn')?.addEventListener('click', () => openCartModal());
+  document.getElementById('heroCustomTgBtn')?.addEventListener('click', () => openCartModal('Индивидуальный дизайн'));
+  document.getElementById('contactsOpenCustomModalBtn')?.addEventListener('click', () => openCartModal('Индивидуальный макет с фото / логотипом'));
+
+  document.getElementById('orderIsCustom')?.addEventListener('change', (e) => {
+    e.target.dataset.touched = '1';
+    syncOrderModeUI(e.target.checked);
+  });
+
+  document.getElementById('orderModeSwitcher')?.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-order-mode]');
+    if (!card) return;
+    const isCustom = card.dataset.orderMode === 'custom_tg';
+    const customCheck = document.getElementById('orderIsCustom');
+    if (customCheck) customCheck.dataset.touched = '1';
+    syncOrderModeUI(isCustom);
+  });
+
+  document.getElementById('pdfChannelSwitch')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pdf-ch]');
+    if (!btn) return;
+    state.pdfChannel = btn.dataset.pdfCh;
+    syncOrderModeUI(document.getElementById('orderIsCustom')?.checked || false);
+  });
+
+  document.getElementById('clearCartAllBtn')?.addEventListener('click', () => {
+    state.cart = [];
+    saveCart();
+    renderCartModal();
+    showToast('Корзина очищена');
+  });
+
+  document.getElementById('checkoutForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    submitOrder(false);
+  });
+  document.getElementById('checkoutForm')?.addEventListener('input', syncCheckoutSubmitState);
+  document.getElementById('checkoutForm')?.addEventListener('change', syncCheckoutSubmitState);
+  document.getElementById('submitViaTelegramBtn')?.addEventListener('click', () => submitOrder(true));
+
+  const orderPhoneEl = document.getElementById('orderPhone');
+  orderPhoneEl?.addEventListener('input', (e) => {
+    const formatted = formatUzPhoneMask(e.target.value);
+    if (formatted) e.target.value = formatted;
+  });
+  orderPhoneEl?.addEventListener('focus', (e) => {
+    if (!e.target.value.trim()) {
+      e.target.value = '+998 ';
+    }
+  });
+
+  // Search, Sort, View Mode & Favorites in Catalog
+  document.getElementById('catalogSearchInput')?.addEventListener('input', (e) => {
+    state.searchQuery = e.target.value || '';
+    renderProducts();
+  });
+
+  // Поиск в полноэкранном модальном окне категорий Uzum.uz
+  const uzumSearchInp = document.getElementById('uzumMobileSearchInput');
+  uzumSearchInp?.addEventListener('input', (e) => {
+    state.uzumSearchQuery = e.target.value || '';
+    renderUzumMobileCatalog();
+    refreshIcons();
+  });
+  uzumSearchInp?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      state.activeCategory = 'all';
+      state.searchQuery = state.uzumSearchQuery;
+      const catSearch = document.getElementById('catalogSearchInput');
+      if (catSearch) catSearch.value = state.searchQuery;
+      closeUzumCatalogModal();
+      renderCategories();
+      renderProducts();
+      navigateTo('/catalog');
+      refreshIcons();
+    }
+  });
+
+  // Кнопка «Каталог» в нижнем меню открывает и повторным нажатием закрывает модальное окно категорий!
+  document.getElementById('mobileTabCatalogBtn')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    closeMobile();
+    toggleUzumCatalogModal();
+  });
+
+  document.getElementById('closeUzumModalBtn')?.addEventListener('click', () => {
+    closeUzumCatalogModal();
+  });
+
+  document.getElementById('openUzumCatsBtn')?.addEventListener('click', () => {
+    openUzumCatalogModal();
+  });
+  document.getElementById('openUzumCatsBtnRight')?.addEventListener('click', () => {
+    openUzumCatalogModal();
+  });
+
+  const sortDrop = document.getElementById('catalogSortDropdown');
+  const sortTrig = document.getElementById('catalogSortTrigger');
+  const sortLbl = document.getElementById('catalogSortLabel');
+  sortTrig?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = sortDrop.classList.toggle('open');
+    sortTrig.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+  sortDrop?.addEventListener('click', (e) => {
+    const opt = e.target.closest('[data-sort-val]');
+    if (!opt) return;
+    state.sortBy = opt.dataset.sortVal || 'popular';
+    if (sortLbl) sortLbl.textContent = opt.querySelector('.mp-opt-l')?.textContent?.trim() || 'Популярные';
+    sortDrop.querySelectorAll('[data-sort-val]').forEach((b) => b.classList.toggle('active', b === opt));
+    sortDrop.classList.remove('open');
+    sortTrig?.setAttribute('aria-expanded', 'false');
+    renderProducts();
+  });
+  document.addEventListener('click', (e) => {
+    if (sortDrop && !e.target.closest('#catalogSortDropdown')) {
+      sortDrop.classList.remove('open');
+      sortTrig?.setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  document.getElementById('catalogViewSwitch')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-vmode]');
+    if (!btn) return;
+    state.viewMode = btn.dataset.vmode;
+    document.querySelectorAll('[data-vmode]').forEach((b) => b.classList.toggle('active', b === btn));
+    renderProducts();
+  });
+
+  const toggleFavMode = () => {
+    closeUzumCatalogModal();
+    if (state.currentPage !== '/catalog') {
+      state.onlyFavorites = true;
+      navigateTo('/catalog');
+    } else {
+      state.onlyFavorites = !state.onlyFavorites;
+    }
+    document.getElementById('toggleFavFilterBtn')?.classList.toggle('active', state.onlyFavorites);
+    renderProducts();
+  };
+  document.getElementById('toggleFavFilterBtn')?.addEventListener('click', toggleFavMode);
+  document.getElementById('headerFavBtn')?.addEventListener('click', toggleFavMode);
+
+  // Price search, collapse toggle, calculator dock & tabs
+  document.getElementById('priceSearchInput')?.addEventListener('input', (e) => {
+    state.priceSearch = e.target.value || '';
+    renderPriceList();
+  });
+
+  document.getElementById('priceCalcOpenCartBtn')?.addEventListener('click', () => openCartModal());
+  document.getElementById('priceCalcSendTgBtn')?.addEventListener('click', () =>
+    openCartModal('Расчёт заказа по прайс-листу')
+  );
+
+  document.getElementById('priceTabsBar')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-ptab]');
+    if (!btn) return;
+    state.activePriceTab = btn.dataset.ptab;
+    renderPriceList();
+  });
+
+  // Banner tabs
+  document.getElementById('bannerFilterTabs')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-btype]');
+    if (!btn) return;
+    document.querySelectorAll('.banner-tab').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.bannerFilter = btn.dataset.btype;
+    renderBannersSwiper();
+  });
+
+  // Фильтр разделов на Главной (товары подгружаются при прокрутке)
+  document.getElementById('homeCatChips')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-home-cat]');
+    if (!btn) return;
+    feed.homeCat = btn.dataset.homeCat;
+    renderHomeFeatured();
+    refreshIcons();
+  });
+
+  // Табы подбора по поводу на Главной
+  document.getElementById('homeOccasionTabs')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-occasion]');
+    if (!btn) return;
+    state.homeOccasion = btn.dataset.occasion;
+    document.querySelectorAll('[data-occasion]').forEach((b) => b.classList.toggle('active', b === btn));
+    renderHomeFeatured();
+    refreshIcons();
+  });
+
+  // Быстрые маркетинговые теги в Каталоге
+  document.getElementById('catalogQuickTagsBar')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-qtag]');
+    if (!btn) return;
+    state.catalogQuickTag = btn.dataset.qtag;
+    document.querySelectorAll('[data-qtag]').forEach((b) => b.classList.toggle('active', b === btn));
+    renderProducts();
+  });
+
+  // Интерактивный выбор города доставки на странице /delivery
+  document.getElementById('deliveryCityPills')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-dcity]');
+    if (!btn) return;
+    document.querySelectorAll('[data-dcity]').forEach((b) => b.classList.toggle('active', b === btn));
+    state.selectedDeliveryCity = btn.dataset.dcity;
+    const tEl = document.getElementById('dCityTimeText');
+    const sEl = document.getElementById('dCityServiceText');
+    if (tEl) tEl.textContent = btn.dataset.dtime || '';
+    if (sEl) sEl.textContent = btn.dataset.dservice || '';
+  });
+
+  document.getElementById('orderToSelectedCityBtn')?.addEventListener('click', () => {
+    const citySel = document.getElementById('orderCity');
+    if (citySel && state.selectedDeliveryCity) {
+      citySel.value = state.selectedDeliveryCity;
+    }
+    openCartModal();
+  });
+
+  // Лёгкий 60fps индикатор прогресса прокрутки и IntersectionObserver для плавного появления секций
+  const progressBar = document.getElementById('scrollProgressBar');
+  if (progressBar) {
+    let ticking = false;
+    window.addEventListener(
+      'scroll',
+      () => {
+        if (!ticking) {
+          window.requestAnimationFrame(() => {
+            const docEl = document.documentElement;
+            const maxScroll = docEl.scrollHeight - docEl.clientHeight;
+            const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, window.scrollY / maxScroll)) : 0;
+            progressBar.style.transform = `scaleX(${ratio})`;
+            ticking = false;
+          });
+          ticking = true;
+        }
+      },
+      { passive: true }
+    );
+  }
+
+  if ('IntersectionObserver' in window) {
+    const revealObs = new IntersectionObserver(
+      (entries, obs) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-visible');
+            obs.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.08, rootMargin: '0px 0px -20px 0px' }
+    );
+    document.querySelectorAll('.scroll-reveal').forEach((el) => revealObs.observe(el));
+  } else {
+    document.querySelectorAll('.scroll-reveal').forEach((el) => el.classList.add('is-visible'));
+  }
+
+  // Global delegated clicks
+  document.addEventListener('click', (e) => {
+    // Multi-page route links
+    const routeEl = e.target.closest('[data-route]');
+    if (routeEl) {
+      e.preventDefault();
+      closeMobile();
+      closeUzumCatalogModal();
+      navigateTo(routeEl.dataset.route);
+      return;
+    }
+
+    // Uzum.uz fullscreen modal interactions:
+    // 1. Клик по названию категории («Визитки и флаеры» и др.) сразу закрывает модалку и открывает товары категории!
+    const uzumOpenCat = e.target.closest('[data-uzum-open-cat]');
+    if (uzumOpenCat) {
+      e.preventDefault();
+      e.stopPropagation();
+      const target = uzumOpenCat.dataset.uzumOpenCat;
+      state.activeCategory = target === 'popular_hits' ? 'all' : target;
+      state.onlyFavorites = false;
+      state.searchQuery = '';
+      const catSearch = document.getElementById('catalogSearchInput');
+      if (catSearch) catSearch.value = '';
+      document.getElementById('toggleFavFilterBtn')?.classList.remove('active');
+      closeUzumCatalogModal();
+      renderCategories();
+      renderProducts();
+      navigateTo('/catalog');
+      refreshIcons();
+      return;
+    }
+
+    // 2. Клик по стрелке ⌄ справа раскрывает внутренние позиции прямо в модальном окне!
+    const uzumToggleCat = e.target.closest('[data-uzum-toggle-cat]');
+    if (uzumToggleCat) {
+      e.preventDefault();
+      e.stopPropagation();
+      const slug = uzumToggleCat.dataset.uzumToggleCat;
+      state.uzumExpandedCats[slug] = !state.uzumExpandedCats[slug];
+      renderUzumMobileCatalog();
+      refreshIcons();
+      return;
+    }
+
+    const uzumOpenProd = e.target.closest('[data-uzum-open-product]');
+    if (uzumOpenProd) {
+      e.preventDefault();
+      const pid = uzumOpenProd.dataset.uzumOpenProduct;
+      const catSlug = uzumOpenProd.dataset.uzumProdCat || 'all';
+      state.activeCategory = catSlug;
+      closeUzumCatalogModal();
+      renderCategories();
+      renderProducts();
+      navigateTo('/catalog');
+      refreshIcons();
+      openQuickView(pid);
+      return;
+    }
+
+    const uzumRunSearch = e.target.closest('[data-uzum-run-search]');
+    if (uzumRunSearch) {
+      e.preventDefault();
+      state.activeCategory = 'all';
+      state.searchQuery = uzumRunSearch.dataset.uzumRunSearch || '';
+      const catSearch = document.getElementById('catalogSearchInput');
+      if (catSearch) catSearch.value = state.searchQuery;
+      closeUzumCatalogModal();
+      renderCategories();
+      renderProducts();
+      navigateTo('/catalog');
+      refreshIcons();
+      return;
+    }
+
+    const uzumSpecial = e.target.closest('[data-uzum-special]');
+    if (uzumSpecial) {
+      e.preventDefault();
+      closeUzumCatalogModal();
+      const kind = uzumSpecial.dataset.uzumSpecial;
+      if (kind === 'pdf') {
+        state.activeCategory = 'pdf-format';
+        state.onlyFavorites = false;
+        renderCategories();
+        renderProducts();
+        refreshIcons();
+        navigateTo('/catalog');
+      } else if (kind === 'builder') {
+        navigateTo('/');
+        setTimeout(() => {
+          document.getElementById('gift-builder')?.scrollIntoView({ behavior: 'smooth' });
+        }, 60);
+      }
+      return;
+    }
+
+    // Category selection in /catalog
+    const catBtn = e.target.closest('[data-cat]');
+    if (catBtn) {
+      state.activeCategory = catBtn.dataset.cat;
+      closeUzumCatalogModal();
+      renderCategories();
+      renderProducts();
+      refreshIcons();
+      return;
+    }
+
+    // Jump to category from Home Hero tiles/chips
+    const jumpCat = e.target.closest('[data-jump-cat]');
+    if (jumpCat) {
+      e.preventDefault();
+      closeUzumCatalogModal();
+      const targetSlug = jumpCat.dataset.jumpCat;
+      state.activeCategory = targetSlug;
+      state.onlyFavorites = false;
+      document.getElementById('toggleFavFilterBtn')?.classList.remove('active');
+      renderCategories();
+      renderProducts();
+      refreshIcons();
+      navigateTo('/catalog');
+      return;
+    }
+
+    const favBtn = e.target.closest('[data-toggle-fav]');
+    if (favBtn) {
+      e.stopPropagation();
+      toggleFavorite(favBtn.dataset.toggleFav);
+      return;
+    }
+
+    const qvBtn = e.target.closest('[data-open-qv]');
+    if (qvBtn) {
+      e.stopPropagation();
+      openQuickView(qvBtn.dataset.openQv);
+      return;
+    }
+
+    const addBtn = e.target.closest('[data-add-cart]');
+    if (addBtn) {
+      e.stopPropagation();
+      addProductCardToCart(addBtn.dataset.addCart, addBtn.dataset.selId || '');
+      return;
+    }
+
+    const stepInc = e.target.closest('[data-card-step-inc]');
+    if (stepInc) {
+      e.stopPropagation();
+      changeProductCardStep(stepInc.dataset.cardStepInc, stepInc.dataset.selId || '', 1);
+      return;
+    }
+    const stepDec = e.target.closest('[data-card-step-dec]');
+    if (stepDec) {
+      e.stopPropagation();
+      changeProductCardStep(stepDec.dataset.cardStepDec, stepDec.dataset.selId || '', -1);
+      return;
+    }
+
+    const quickPriceBtn = e.target.closest('[data-quick-price-item]');
+    if (quickPriceBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      changePriceServiceStep(
+        quickPriceBtn.dataset.quickPriceItem,
+        Number(quickPriceBtn.dataset.quickPriceVal) || 0,
+        1
+      );
+      return;
+    }
+
+    const priceStepInc = e.target.closest('[data-price-step-inc]');
+    if (priceStepInc) {
+      e.preventDefault();
+      e.stopPropagation();
+      changePriceServiceStep(
+        priceStepInc.dataset.priceStepInc,
+        Number(priceStepInc.dataset.priceVal) || 0,
+        1
+      );
+      return;
+    }
+
+    const priceStepDec = e.target.closest('[data-price-step-dec]');
+    if (priceStepDec) {
+      e.preventDefault();
+      e.stopPropagation();
+      changePriceServiceStep(
+        priceStepDec.dataset.priceStepDec,
+        Number(priceStepDec.dataset.priceVal) || 0,
+        -1
+      );
+      return;
+    }
+
+    const customBtn = e.target.closest('[data-open-custom]');
+    if (customBtn) {
+      e.stopPropagation();
+      openCartModal(customBtn.dataset.openCustom);
+      return;
+    }
+
+    const lbTrigger = e.target.closest('[data-lightbox-src]');
+    if (lbTrigger) {
+      e.preventDefault();
+      e.stopPropagation();
+      openLightbox(lbTrigger.dataset.lightboxSrc, lbTrigger.dataset.lightboxTitle || '');
+      return;
+    }
+
+    const inc = e.target.closest('[data-cart-inc]');
+    if (inc) {
+      const idx = Number(inc.dataset.cartInc);
+      if (state.cart[idx]) {
+        state.cart[idx].qty += 1;
+        saveCart();
+        renderCartModal();
+      }
+      return;
+    }
+    const dec = e.target.closest('[data-cart-dec]');
+    if (dec) {
+      const idx = Number(dec.dataset.cartDec);
+      if (state.cart[idx]) {
+        state.cart[idx].qty -= 1;
+        if (state.cart[idx].qty <= 0) {
+          state.cart.splice(idx, 1);
+        }
+        saveCart();
+        renderCartModal();
+      }
+      return;
+    }
+    const del = e.target.closest('[data-cart-del]');
+    if (del) {
+      state.cart.splice(Number(del.dataset.cartDel), 1);
+      saveCart();
+      renderCartModal();
+      return;
+    }
+
+    const closeBtn = e.target.closest('[data-close-modal]');
+    if (closeBtn) {
+      document.getElementById(closeBtn.dataset.closeModal)?.classList.remove('open');
+      return;
+    }
+    if (e.target.closest('#copyStudioPhoneBtn')) {
+      const phone = document.getElementById('contactPhoneText')?.textContent?.trim() || state.settings?.phoneDisplay || '';
+      if (phone && navigator.clipboard) {
+        navigator.clipboard.writeText(phone).then(() => showToast('Номер телефона скопирован')).catch(() => {});
+      }
+      return;
+    }
+    if (e.target.classList.contains('modal-backdrop')) {
+      e.target.classList.remove('open');
+    }
+  });
+
+  document.addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-variant-for]');
+    if (!sel) return;
+    state.selectedVariants[sel.dataset.variantFor] = Number(sel.value) || 0;
+    renderHomeFeatured();
+    renderProducts();
+    renderPdfPage();
+    refreshIcons();
+  });
+
+  // Плавное скрытие нижнего мобильного меню, когда пользователь доскроллил до самого низа (футера)
+  let tabbarRaf = 0;
+  const syncMobileTabbarAtBottom = () => {
+    tabbarRaf = 0;
+    const bar = document.querySelector('.mobile-tabbar');
+    if (!bar) return;
+    const docH = document.documentElement.scrollHeight;
+    const winH = window.innerHeight;
+    const scrollable = docH - winH;
+    const atBottom = scrollable > 140 && window.scrollY + winH >= docH - 96;
+    bar.classList.toggle('is-at-bottom', atBottom);
+  };
+  const onScrollCheckBottom = () => {
+    if (!tabbarRaf) tabbarRaf = requestAnimationFrame(syncMobileTabbarAtBottom);
+  };
+  window.addEventListener('scroll', onScrollCheckBottom, { passive: true });
+  window.addEventListener('resize', onScrollCheckBottom, { passive: true });
+  syncMobileTabbarAtBottom();
+
+  // Автоматическая блокировка скролла фона, пока открыто любое модальное окно
+  const syncStoreModalLock = () => {
+    const anyOpen = Boolean(document.querySelector('.modal-backdrop.open, .uzum-fullscreen-modal.open'));
+    document.documentElement.classList.toggle('modal-open', anyOpen);
+    document.body.classList.toggle('modal-open', anyOpen);
+  };
+  const modalObserver = new MutationObserver(syncStoreModalLock);
+  document.querySelectorAll('.modal-backdrop, .uzum-fullscreen-modal').forEach((el) => {
+    modalObserver.observe(el, { attributes: true, attributeFilter: ['class'] });
+  });
+  syncStoreModalLock();
+}
+
+document.addEventListener('DOMContentLoaded', initApp);

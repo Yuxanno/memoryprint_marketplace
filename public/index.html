@@ -1,0 +1,1085 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Memory Print — Онлайн-типография, фотоподарки и PDF-студия в Узбекистане</title>
+  <meta
+    name="description"
+    content="Memory Print (@memoryprint_uz) — современная типография и студия душевных фотоподарков в Бухаре с доставкой по всему Узбекистану. Визитки, фотокниги, полароиды, подарочные боксы, стикеры, календари, развивающие игры и PDF-файлы."
+  />
+  <link rel="icon" type="image/jpeg" href="/photo_2026-11-28_20-19-20.jpg" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Manrope:wght@400;500;600;700;800&family=Marck+Script&family=Montserrat:wght@600;700;800;900&family=Playfair+Display:ital,wght@1,600;1,700&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="/vendor/swiper/swiper-bundle.min.css" />
+  <link rel="stylesheet" href="/css/styles.css" />
+  <link rel="stylesheet" href="/css/redesign.css" />
+</head>
+<body>
+  <!-- Тонкий GPU-индикатор прогресса прокрутки страницы -->
+  <div class="scroll-progress-track" aria-hidden="true">
+    <div class="scroll-progress-bar" id="scrollProgressBar"></div>
+  </div>
+
+  <!-- Верхняя информационная лента + быстрый вход в Админ-панель -->
+  <div class="topbar">
+    <div class="container topbar-inner">
+      <div class="topbar-left">
+        <span class="topbar-item">
+          <span class="live-dot"></span>
+          <span id="topbarLeftText">г. Бухара · Доставка по всему Узбекистану</span>
+        </span>
+        <span class="topbar-item topbar-hide-sm" style="opacity: 0.85;">
+          <i data-lucide="wand-sparkles" style="color: #ff8fb8;"></i>
+          <span id="topbarMiddleText">Индивидуальный дизайн за 1 день</span>
+        </span>
+      </div>
+
+      <div class="topbar-right">
+        <a
+          id="topWhatsappLink"
+          href="https://wa.me/998930005338"
+          target="_blank"
+          rel="noopener"
+          class="topbar-pill-link topbar-hide-sm"
+        >
+          <i data-lucide="phone-call" style="color: #4ade80;"></i>
+          <span id="topPhoneDisplay">+998 93 000 53 38</span>
+        </a>
+        <a
+          id="topTelegramLink"
+          href="https://t.me/memoryprint_uz"
+          target="_blank"
+          rel="noopener"
+          class="topbar-pill-link topbar-hide-sm"
+        >
+          <i data-lucide="send" style="color: #60a5fa;"></i>
+          <span id="topTelegramDisplay">@memoryprint_uz</span>
+        </a>
+        <a href="/admin" class="topbar-pill-link topbar-admin-link" title="Вход в панель управления">
+          <i data-lucide="layout-dashboard"></i>
+          <span>Админ</span>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Стеклянная шапка с навигацией по страницам -->
+  <header class="site-header">
+    <div class="container">
+      <div class="header-glass">
+        <a href="/" data-route="/" class="brand" aria-label="Memory Print — На главную">
+          <div class="brand-logo-circle">
+            <img src="/photo_2026-11-28_20-19-20.jpg" alt="Memory Print" />
+          </div>
+          <div class="brand-text">
+            <span class="brand-title" id="brandNameDisplay">Memory Print</span>
+            <span class="brand-handle" id="brandHandleDisplay">@memoryprint_uz</span>
+          </div>
+        </a>
+
+        <nav class="main-nav" aria-label="Страницы сайта">
+          <a href="/" data-route="/" class="nav-link active">Главная</a>
+          <a href="/catalog" data-route="/catalog" class="nav-link">Каталог продукции</a>
+          <a href="/prices" data-route="/prices" class="nav-link">Прайс-лист</a>
+          <a href="/delivery" data-route="/delivery" class="nav-link">Доставка и Контакты</a>
+        </nav>
+
+        <div class="header-actions">
+          <button
+            type="button"
+            class="icon-action-btn"
+            id="headerFavBtn"
+            title="Избранные товары"
+            aria-label="Избранное"
+          >
+            <i data-lucide="heart"></i>
+            <span class="mini-counter" id="favCountBadge" style="display: none;">0</span>
+          </button>
+
+          <button type="button" class="cart-btn" id="openCartBtn">
+            <i data-lucide="shopping-bag"></i>
+            <span class="cart-label-text">Оформить заказ</span>
+            <span class="cart-count" id="cartCountBadge">0</span>
+          </button>
+
+          <button type="button" class="mobile-menu-btn" id="openMobileMenuBtn" aria-label="Меню">
+            <i data-lucide="menu"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Опциональная тонкая праздничная / акционная строка -->
+  <div class="seasonal-ribbon" id="seasonalRibbon" style="display: none;">
+    <div class="container seasonal-ribbon-inner">
+      <i data-lucide="sparkles"></i>
+      <span id="seasonalRibbonText">Подарочная упаковка с лентой к каждому боксу и фотокниге!</span>
+    </div>
+  </div>
+
+  <!-- Выдвижное меню для смартфонов и планшетов -->
+  <div class="mobile-drawer-backdrop" id="mobileBackdrop"></div>
+  <aside class="mobile-drawer" id="mobileDrawer" aria-label="Навигация">
+    <div style="display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px dashed #efd4df;">
+      <div class="brand">
+        <div class="brand-logo-circle" style="width: 40px; height: 40px;">
+          <img src="/photo_2026-11-28_20-19-20.jpg" alt="Memory Print" />
+        </div>
+        <div class="brand-text">
+          <span class="brand-title" style="font-size: 23px;">Memory Print</span>
+          <span class="brand-handle">@memoryprint_uz</span>
+        </div>
+      </div>
+      <button type="button" class="close-btn" id="closeMobileMenuBtn" aria-label="Закрыть">
+        <i data-lucide="x"></i>
+      </button>
+    </div>
+
+    <div class="mobile-nav-list">
+      <a href="/" data-route="/" class="mobile-nav-item"><span>Главная страница</span> <i data-lucide="home"></i></a>
+      <a href="/catalog" data-route="/catalog" class="mobile-nav-item"><span>Каталог продукции</span> <i data-lucide="layout-grid"></i></a>
+      <a href="/prices" data-route="/prices" class="mobile-nav-item"><span>Прайс-лист</span> <i data-lucide="receipt-text"></i></a>
+      <a href="/delivery" data-route="/delivery" class="mobile-nav-item"><span>Доставка и Контакты</span> <i data-lucide="truck"></i></a>
+      <a href="/admin" style="background: #230b16; color: #fff;">
+        <span>Админ-панель управления</span>
+        <i data-lucide="layout-dashboard" style="color: #ff8fb8;"></i>
+      </a>
+    </div>
+
+    <div style="margin-top: auto; display: grid; gap: 9px;">
+      <button type="button" class="btn-primary" id="mobileCustomOrderBtn" style="width: 100%;">
+        <i data-lucide="send"></i> Индивидуальный заказ
+      </button>
+      <a id="mobileWaDirect" href="https://wa.me/998930005338" target="_blank" rel="noopener" class="btn-wa-solid">
+        <i data-lucide="message-circle"></i> WhatsApp: +998 93 000 53 38
+      </a>
+    </div>
+  </aside>
+
+  <!-- ========================================================================
+       ГЛАВНАЯ (/): заголовок → акции → товары с бесконечной прокруткой
+       ======================================================================== -->
+  <main class="page-view active" id="page-home">
+    <div class="above-fold-wrap">
+      <section class="hero-section" id="home">
+        <div class="container">
+          <div class="hero-shell" id="heroShellBox">
+            <div class="hero-left">
+              <h1 class="hero-title">
+                <span id="heroTitleStart">Memory Print —</span><br />
+                <span class="hero-title-script" id="heroTitleAccent">Воплощаем ваши идеи</span>
+                <span id="heroTitleEnd">в жизнь!</span>
+              </h1>
+
+              <p class="hero-subtitle" id="heroSubtitleText">
+                Печать визиток, фотокниг, полароидов и подарочных боксов. Доставка по всему Узбекистану.
+              </p>
+
+              <div class="hero-cta-row">
+                <a href="/catalog" data-route="/catalog" class="btn-primary">
+                  <i data-lucide="layout-grid"></i> <span id="heroPrimaryBtnText">Открыть каталог</span>
+                </a>
+                <button type="button" class="btn-soft-tg" id="heroCustomTgBtn">
+                  <span class="tg-dot-icon"><i data-lucide="send"></i></span>
+                  <span id="heroSecondaryBtnText">Свой дизайн в TG</span>
+                </button>
+              </div>
+
+              <div class="mobile-home-quick-cats">
+                <button type="button" class="m-home-cat-card" data-jump-cat="vizitki-i-flaery">
+                  <span class="side-cat-icon-tile cat-tone-amber"><i data-lucide="contact-round"></i></span>
+                  <div><strong>Визитки и флаеры</strong></div>
+                </button>
+                <button type="button" class="m-home-cat-card" data-jump-cat="fotoalbomy-i-fotoknigi">
+                  <span class="side-cat-icon-tile cat-tone-purple"><i data-lucide="book-open"></i></span>
+                  <div><strong>Фотокниги</strong></div>
+                </button>
+                <button type="button" class="m-home-cat-card" data-jump-cat="polaroidy-i-fotomagnity">
+                  <span class="side-cat-icon-tile cat-tone-pink"><i data-lucide="camera"></i></span>
+                  <div><strong>Полароиды</strong></div>
+                </button>
+                <button type="button" class="m-home-cat-card" data-jump-cat="podarochnye-korobki-i-otkrytki">
+                  <span class="side-cat-icon-tile cat-tone-peach"><i data-lucide="gift"></i></span>
+                  <div><strong>Подарочные боксы</strong></div>
+                </button>
+                <button type="button" class="m-home-cat-card" data-jump-cat="igry-i-obuchayushchie-materialy">
+                  <span class="side-cat-icon-tile cat-tone-mint"><i data-lucide="puzzle"></i></span>
+                  <div><strong>Детские игры</strong></div>
+                </button>
+                <button type="button" class="m-home-cat-card" data-jump-cat="pdf-format">
+                  <span class="side-cat-icon-tile cat-tone-rose"><i data-lucide="file-text"></i></span>
+                  <div><strong>PDF-материалы</strong></div>
+                </button>
+              </div>
+            </div>
+
+            <div class="hero-right">
+              <div class="hero-bento-stage">
+                <div class="hero-bento-grid">
+                  <div class="bento-tile" data-jump-cat="fotoalbomy-i-fotoknigi">
+                    <div class="bento-tile-top">
+                      <div class="tile-icon purple"><i data-lucide="book-open"></i></div>
+                      <span class="tile-arrow"><i data-lucide="arrow-up-right"></i></span>
+                    </div>
+                    <h3>Фотокниги</h3>
+                    <span class="tile-price">от 60 000 сум</span>
+                  </div>
+                  <div class="bento-tile" data-jump-cat="polaroidy-i-fotomagnity">
+                    <div class="bento-tile-top">
+                      <div class="tile-icon pink"><i data-lucide="camera"></i></div>
+                      <span class="tile-arrow"><i data-lucide="arrow-up-right"></i></span>
+                    </div>
+                    <h3>Полароиды</h3>
+                    <span class="tile-price">от 4 000 сум</span>
+                  </div>
+                  <div class="bento-tile" data-jump-cat="vizitki-i-flaery">
+                    <div class="bento-tile-top">
+                      <div class="tile-icon amber"><i data-lucide="contact-round"></i></div>
+                      <span class="tile-arrow"><i data-lucide="arrow-up-right"></i></span>
+                    </div>
+                    <h3>Полиграфия</h3>
+                    <span class="tile-price">от 700 сум/шт</span>
+                  </div>
+                  <div class="bento-tile" data-jump-cat="pdf-format">
+                    <div class="bento-tile-top">
+                      <div class="tile-icon rose"><i data-lucide="file-text"></i></div>
+                      <span class="tile-arrow"><i data-lucide="arrow-up-right"></i></span>
+                    </div>
+                    <h3>PDF-файлы</h3>
+                    <span class="tile-price">от 50 000 сум</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Акции и новости -->
+      <section class="banners-section" id="banners">
+        <div class="container">
+          <div class="banners-head">
+            <h2 class="sec-title sec-title-sm">Акции и новости</h2>
+            <div class="swiper-nav-group">
+              <button type="button" class="circle-nav-btn" id="bannerPrevBtn" aria-label="Назад">
+                <i data-lucide="chevron-left"></i>
+              </button>
+              <button type="button" class="circle-nav-btn" id="bannerNextBtn" aria-label="Вперёд">
+                <i data-lucide="chevron-right"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="swiper banner-swiper" id="bannerSwiper">
+            <div class="swiper-wrapper" id="bannerSwiperWrapper"></div>
+            <div class="swiper-pagination" id="bannerPagination"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Горизонтальная минималистичная бесконечная лента -->
+    <section class="mp-inf-ribbon" aria-label="Популярные направления">
+      <div class="mp-inf-viewport">
+        <div class="mp-inf-track">
+          <div class="mp-inf-group">
+            <button type="button" class="mp-inf-item" data-jump-cat="vizitki-i-flaery">
+              <i data-lucide="contact-round"></i><span>Визитки и флаеры</span><em>от 700 сум</em>
+            </button>
+            <span class="mp-inf-sep" aria-hidden="true"></span>
+            <button type="button" class="mp-inf-item" data-jump-cat="fotoalbomy-i-fotoknigi">
+              <i data-lucide="book-open"></i><span>Фотокниги</span><em>от 60 000 сум</em>
+            </button>
+            <span class="mp-inf-sep" aria-hidden="true"></span>
+            <button type="button" class="mp-inf-item" data-jump-cat="polaroidy-i-fotomagnity">
+              <i data-lucide="camera"></i><span>Полароиды и магниты</span><em>за 1 день</em>
+            </button>
+            <span class="mp-inf-sep" aria-hidden="true"></span>
+            <button type="button" class="mp-inf-item" data-jump-cat="podarochnye-korobki-i-otkrytki">
+              <i data-lucide="gift"></i><span>Подарочные боксы</span><em>с лентой</em>
+            </button>
+            <span class="mp-inf-sep" aria-hidden="true"></span>
+            <button type="button" class="mp-inf-item is-accent" data-jump-cat="pdf-format">
+              <i data-lucide="zap"></i><span>PDF-материалы</span><em>за 5 минут</em>
+            </button>
+            <span class="mp-inf-sep" aria-hidden="true"></span>
+            <button type="button" class="mp-inf-item" data-route="/delivery">
+              <i data-lucide="truck"></i><span>Доставка по РУз</span><em>12 областей</em>
+            </button>
+            <span class="mp-inf-sep" aria-hidden="true"></span>
+          </div>
+          <div class="mp-inf-group" aria-hidden="true">
+            <button type="button" class="mp-inf-item" data-jump-cat="vizitki-i-flaery" tabindex="-1">
+              <i data-lucide="contact-round"></i><span>Визитки и флаеры</span><em>от 700 сум</em>
+            </button>
+            <span class="mp-inf-sep"></span>
+            <button type="button" class="mp-inf-item" data-jump-cat="fotoalbomy-i-fotoknigi" tabindex="-1">
+              <i data-lucide="book-open"></i><span>Фотокниги</span><em>от 60 000 сум</em>
+            </button>
+            <span class="mp-inf-sep"></span>
+            <button type="button" class="mp-inf-item" data-jump-cat="polaroidy-i-fotomagnity" tabindex="-1">
+              <i data-lucide="camera"></i><span>Полароиды и магниты</span><em>за 1 день</em>
+            </button>
+            <span class="mp-inf-sep"></span>
+            <button type="button" class="mp-inf-item" data-jump-cat="podarochnye-korobki-i-otkrytki" tabindex="-1">
+              <i data-lucide="gift"></i><span>Подарочные боксы</span><em>с лентой</em>
+            </button>
+            <span class="mp-inf-sep"></span>
+            <button type="button" class="mp-inf-item is-accent" data-jump-cat="pdf-format" tabindex="-1">
+              <i data-lucide="zap"></i><span>PDF-материалы</span><em>за 5 минут</em>
+            </button>
+            <span class="mp-inf-sep"></span>
+            <button type="button" class="mp-inf-item" data-route="/delivery" tabindex="-1">
+              <i data-lucide="truck"></i><span>Доставка по РУз</span><em>12 областей</em>
+            </button>
+            <span class="mp-inf-sep"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Товары: фильтр по разделам + бесконечная прокрутка -->
+    <section class="section home-products-section">
+      <div class="container">
+        <div class="sec-head">
+          <h2 class="sec-title">Товары</h2>
+          <a href="/catalog" data-route="/catalog" class="sec-link">Весь каталог <i data-lucide="arrow-right"></i></a>
+        </div>
+        <div class="cat-chips" id="homeCatChips"></div>
+        <div class="products-grid" id="homeFeaturedGrid"></div>
+        <div class="infinite-loader" id="homeInfiniteSentinel" aria-label="Загружаем ещё"><span></span><span></span><span></span></div>
+      </div>
+    </section>
+
+    <!-- Интерактивный конструктор подарочного бокса -->
+    <section class="section" id="gift-builder">
+      <div class="container">
+        <div class="builder-card">
+          <div>
+            <h2 class="section-title" style="margin-bottom: 10px;">
+              Соберите <span class="serif-italic">подарочный бокс</span>
+            </h2>
+            <p class="section-subtitle">От 3 позиций — скидка −10%.</p>
+
+            <div class="builder-options-grid" id="giftBuilderOptions">
+              <label class="builder-item checked">
+                <input type="checkbox" value="65000" data-bname="Фотоальбом на кольцах A5" checked />
+                <div>
+                  <strong style="font-size: 13.5px; display: block;">Фотоальбом на кольцах A5</strong>
+                  <span style="font-size: 12px; color: var(--rose-600); font-weight: 800;">65 000 сум</span>
+                </div>
+              </label>
+
+              <label class="builder-item checked">
+                <input type="checkbox" value="35000" data-bname="Набор 10 фото Polaroid" checked />
+                <div>
+                  <strong style="font-size: 13.5px; display: block;">Набор 10 фото Polaroid</strong>
+                  <span style="font-size: 12px; color: var(--rose-600); font-weight: 800;">35 000 сум</span>
+                </div>
+              </label>
+
+              <label class="builder-item checked">
+                <input type="checkbox" value="25000" data-bname="Подарочная коробка с атласной лентой" checked />
+                <div>
+                  <strong style="font-size: 13.5px; display: block;">Коробка с атласной лентой</strong>
+                  <span style="font-size: 12px; color: var(--rose-600); font-weight: 800;">25 000 сум</span>
+                </div>
+              </label>
+
+              <label class="builder-item">
+                <input type="checkbox" value="50000" data-bname="Именной ежедневник A5" />
+                <div>
+                  <strong style="font-size: 13.5px; display: block;">Именной ежедневник A5</strong>
+                  <span style="font-size: 12px; color: var(--rose-600); font-weight: 800;">50 000 сум</span>
+                </div>
+              </label>
+
+              <label class="builder-item">
+                <input type="checkbox" value="12000" data-bname="Парные брелоки с фото (2 шт)" />
+                <div>
+                  <strong style="font-size: 13.5px; display: block;">Парные брелоки с фото (2 шт)</strong>
+                  <span style="font-size: 12px; color: var(--rose-600); font-weight: 800;">12 000 сум</span>
+                </div>
+              </label>
+
+              <label class="builder-item">
+                <input type="checkbox" value="10000" data-bname="Авторская открытка + стикерпак" />
+                <div>
+                  <strong style="font-size: 13.5px; display: block;">Открытка + стикерпак</strong>
+                  <span style="font-size: 12px; color: var(--rose-600); font-weight: 800;">10 000 сум</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div class="builder-summary">
+            <div>
+              <span style="font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #ff9ec0; font-weight: 800;">
+                Ваш персональный набор
+              </span>
+              <div class="builder-total-price" id="builderTotalDisplay">112 500 сум</div>
+              <div
+                id="builderDiscountHint"
+                style="font-size: 12.5px; color: #6ee7b7; font-weight: 700; margin-top: 4px; display: flex; align-items: center; gap: 6px;"
+              >
+                <i data-lucide="badge-percent" style="width: 15px; height: 15px;"></i>
+                <span id="builderDiscountText">Скидка −10% за комбо применена!</span>
+              </div>
+            </div>
+
+            <div id="builderSelectedList" style="font-size: 13px; opacity: 0.9; display: grid; gap: 5px;"></div>
+
+            <div style="display: grid; gap: 9px; margin-top: 4px;">
+              <button type="button" class="btn-primary" id="addBuilderBundleBtn" style="width: 100%;">
+                <i data-lucide="shopping-bag"></i> Добавить бокс в заказ
+              </button>
+              <button type="button" class="btn-tg-solid" id="tgBuilderBundleBtn" style="width: 100%;">
+                <i data-lucide="send"></i> Отправить состав в Telegram
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Финальный призыв -->
+    <section class="section end-cta-section">
+      <div class="container">
+        <div class="end-cta">
+          <div>
+            <h3>Нужен свой дизайн?</h3>
+            <p>Пришлите фото или идею — подготовим макет.</p>
+          </div>
+          <button type="button" class="btn-tg-solid" data-open-custom="Индивидуальный заказ">
+            <i data-lucide="send"></i> Написать в Telegram
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+
+  <!-- ========================================================================
+       КАТАЛОГ (/catalog): категории сбоку (ПК) + товары с бесконечной прокруткой
+       ======================================================================== -->
+  <main class="page-view" id="page-catalog">
+    <div id="catalogProductsStage">
+      <section class="section catalog-products-section" style="padding-top: 20px;">
+        <div class="container">
+          <div class="catalog-marketplace-layout">
+            <aside class="catalog-sidebar">
+              <div class="sidebar-card">
+                <div class="sidebar-title">Категории</div>
+                <div class="sidebar-cat-list" id="catalogSidebarCats"></div>
+                <button type="button" class="btn-tg-solid sidebar-custom-btn" data-open-custom="Индивидуальный расчёт по каталогу">
+                  <i data-lucide="send"></i> Свой вариант в Telegram
+                </button>
+              </div>
+            </aside>
+
+            <div class="catalog-main-area">
+              <h1 class="page-h1 catalog-h1">Каталог</h1>
+
+              <!-- Мобильный вход в категории -->
+              <div class="mobile-uzum-backbar">
+                <button type="button" class="uzum-back-to-cats-btn" id="openUzumCatsBtn">
+                  <i data-lucide="layout-grid"></i>
+                  <span>Категории</span>
+                </button>
+                <strong class="mobile-active-cat-title" id="mobileActiveCatTitle">Все товары</strong>
+                <button type="button" class="uzum-list-toggle-pill" id="openUzumCatsBtnRight" title="Категории">
+                  <i data-lucide="list-tree"></i>
+                </button>
+              </div>
+
+              <div class="mobile-cat-strip" id="mobileCategoryPills"></div>
+
+              <div class="catalog-top-controls">
+                <div class="search-box">
+                  <i data-lucide="search"></i>
+                  <input type="search" id="catalogSearchInput" placeholder="Поиск по каталогу" />
+                </div>
+
+                <div class="toolbar-right-filters">
+                  <button type="button" class="fav-filter-btn" id="toggleFavFilterBtn">
+                    <i data-lucide="heart"></i>
+                    <span>Избранное</span>
+                  </button>
+
+                  <div class="mp-select" id="catalogSortDropdown">
+                    <button type="button" class="mp-select-trigger" id="catalogSortTrigger" aria-expanded="false" aria-label="Сортировка">
+                      <span class="mp-select-left">
+                        <i data-lucide="arrow-up-down"></i>
+                        <span id="catalogSortLabel">Популярные</span>
+                      </span>
+                      <i data-lucide="chevron-down" class="mp-select-chev"></i>
+                    </button>
+                    <div class="mp-select-menu" id="catalogSortMenu">
+                      <button type="button" class="mp-select-opt active" data-sort-val="popular">
+                        <span class="mp-opt-l"><i data-lucide="flame"></i> Популярные</span>
+                        <i data-lucide="check" class="mp-opt-chk"></i>
+                      </button>
+                      <button type="button" class="mp-select-opt" data-sort-val="price_asc">
+                        <span class="mp-opt-l"><i data-lucide="arrow-down-narrow-wide"></i> Сначала дешевле</span>
+                        <i data-lucide="check" class="mp-opt-chk"></i>
+                      </button>
+                      <button type="button" class="mp-select-opt" data-sort-val="price_desc">
+                        <span class="mp-opt-l"><i data-lucide="arrow-up-wide-narrow"></i> Сначала дороже</span>
+                        <i data-lucide="check" class="mp-opt-chk"></i>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="view-mode-switch" id="catalogViewSwitch">
+                    <button type="button" class="view-btn active" data-vmode="grid" aria-label="Сетка">
+                      <i data-lucide="layout-grid"></i>
+                    </button>
+                    <button type="button" class="view-btn" data-vmode="list" aria-label="Список">
+                      <i data-lucide="list"></i>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="catalog-status-line" id="catalogStatusLine"></div>
+
+              <!-- Особая плашка, когда открыта категория «PDF формат» -->
+              <div class="catalog-pdf-banner" id="catalogPdfBanner" style="display: none;">
+                <div class="catalog-pdf-banner-copy">
+                  <span class="catalog-pdf-pill"><i data-lucide="zap"></i> Онлайн за 5 минут</span>
+                  <strong>Цифровые PDF-материалы для печати</strong>
+                  <span>Без ожидания доставки — отправим готовые файлы сразу в ваш Telegram или WhatsApp.</span>
+                </div>
+                <button type="button" class="btn-tg-solid" data-open-custom="Индивидуальный PDF-макет">
+                  <i data-lucide="send"></i> Свой PDF-макет
+                </button>
+              </div>
+
+              <div class="products-grid catalog-grid-3" id="productsGrid"></div>
+              <div class="infinite-loader" id="catInfiniteSentinel" aria-label="Загружаем ещё"><span></span><span></span><span></span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+
+  <!-- ========================================================================
+       ПРАЙС-ЛИСТ (/prices) — создан заново.
+       ПК: разделы и итог закреплены слева. Телефон: чипы сверху + итог внизу.
+       ======================================================================== -->
+  <main class="page-view" id="page-prices">
+    <section class="section" style="padding-top: 20px;">
+      <div class="container">
+        <h1 class="page-h1">Прайс-лист</h1>
+
+        <div class="pr-layout">
+          <aside class="pr-aside">
+            <div class="pr-aside-top">
+              <div class="search-box pr-search">
+                <i data-lucide="search"></i>
+                <input type="search" id="priceSearchInput" placeholder="Найти услугу" autocomplete="off" />
+              </div>
+              <div class="pr-nav" id="priceTabsBar"></div>
+            </div>
+
+            <div class="pr-dock is-empty" id="priceCalculatorDock">
+              <div class="pr-dock-sum">
+                <span id="priceCalcCountText">Ничего не выбрано</span>
+                <strong id="priceCalcTotalText">0 сум</strong>
+              </div>
+              <div class="pr-dock-actions">
+                <button type="button" class="btn-primary" id="priceCalcOpenCartBtn">
+                  <i data-lucide="shopping-bag"></i> Оформить
+                </button>
+                <button type="button" class="btn-tg-solid pr-dock-tg" id="priceCalcSendTgBtn" aria-label="Заказать в Telegram">
+                  <i data-lucide="send"></i> <span>Telegram</span>
+                </button>
+              </div>
+            </div>
+          </aside>
+
+          <div class="pr-main" id="priceListGrid"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+
+  <!-- ========================================================================
+       ДОСТАВКА И КОНТАКТЫ (/delivery) — СТУДИЙНАЯ ВИЗИТКА + БИЛЕТ ДОСТАВКИ
+       ======================================================================== -->
+  <main class="page-view" id="page-delivery">
+    <section class="section ct-section">
+      <div class="container">
+        <div class="ct-bento">
+          <!-- ЛЕВАЯ ЧАСТЬ: ТЁМНАЯ СТУДИЙНАЯ ВИЗИТКА MEMORY PRINT -->
+          <div class="ct-studio-card">
+            <div class="ct-studio-glow" aria-hidden="true"></div>
+
+            <div class="ct-studio-top">
+              <span class="ct-live-pill">
+                <span class="ct-live-dot"></span>
+                На связи · Отвечаем за 5–15 мин
+              </span>
+              <div class="ct-brand-mini">
+                <img src="/photo_2026-11-28_20-19-20.jpg" alt="Memory Print" />
+              </div>
+            </div>
+
+            <div class="ct-studio-headline">
+              <h1>Напишите нам — <span class="ct-italic">воплотим идею</span> и доставим в срок</h1>
+              <p class="ct-studio-meta">
+                <i data-lucide="map-pin"></i>
+                <strong id="contactCityText">г. Бухара</strong>
+                <span class="ct-meta-sep">·</span>
+                <span id="contactHoursText">Ежедневно 09:00–20:00 · Доставка по Узбекистану</span>
+              </p>
+            </div>
+
+            <div class="ct-channels">
+              <a id="contactCardTg" href="https://t.me/memoryprint_uz" target="_blank" rel="noopener" class="ct-channel-btn tg">
+                <span class="ct-ch-ico"><i data-lucide="send"></i></span>
+                <span class="ct-ch-text">
+                  <small>Telegram · быстрые заказы и фото</small>
+                  <strong id="contactTgText">t.me/memoryprint_uz</strong>
+                </span>
+                <span class="ct-ch-arrow"><i data-lucide="arrow-up-right"></i></span>
+              </a>
+
+              <div class="ct-wa-row">
+                <a id="contactCardWa" href="https://wa.me/998930005338" target="_blank" rel="noopener" class="ct-channel-btn wa">
+                  <span class="ct-ch-ico"><i data-lucide="message-circle"></i></span>
+                  <span class="ct-ch-text">
+                    <small>WhatsApp и звонки</small>
+                    <strong id="contactPhoneText">+998 93 000 53 38</strong>
+                  </span>
+                  <span class="ct-ch-arrow"><i data-lucide="arrow-up-right"></i></span>
+                </a>
+                <button type="button" class="ct-copy-btn" id="copyStudioPhoneBtn" title="Скопировать номер" aria-label="Скопировать номер">
+                  <i data-lucide="copy"></i>
+                </button>
+              </div>
+
+              <a id="contactCardIg" href="https://instagram.com/memoryprint_uz" target="_blank" rel="noopener" class="ct-channel-btn ig">
+                <span class="ct-ch-ico"><i data-lucide="instagram"></i></span>
+                <span class="ct-ch-text">
+                  <small>Instagram · наши живые работы</small>
+                  <strong id="contactIgText">@memoryprint_uz</strong>
+                </span>
+                <span class="ct-ch-arrow"><i data-lucide="arrow-up-right"></i></span>
+              </a>
+            </div>
+          </div>
+
+          <!-- ПРАВАЯ ЧАСТЬ: ИНТЕРАКТИВНЫЙ «ТАЛОН ДОСТАВКИ» С ПЕРФОРАЦИЕЙ -->
+          <div class="ct-ticket">
+            <div class="ct-ticket-head">
+              <div>
+                <span class="ct-ticket-kicker"><i data-lucide="compass"></i> Доставка по Узбекистану</span>
+                <h2>Выберите ваш город</h2>
+              </div>
+              <button type="button" class="btn-primary ct-ticket-order-btn" id="orderToSelectedCityBtn">
+                <i data-lucide="shopping-bag"></i> <span>Заказать</span>
+              </button>
+            </div>
+
+            <div class="ct-city-pills" id="deliveryCityPills">
+              <button type="button" class="city-pill active" data-dcity="г. Бухара" data-dtime="День в день (за 1–3 часа по готовности)" data-dservice="Яндекс Доставка / Курьер по Бухаре / Самовывоз">
+                г. Бухара
+              </button>
+              <button type="button" class="city-pill" data-dcity="г. Ташкент и область" data-dtime="1–2 рабочих дня" data-dservice="Экспресс-почта BTS / EMU / Fargo до двери или пункта">
+                Ташкент
+              </button>
+              <button type="button" class="city-pill" data-dcity="Самарканд" data-dtime="1–2 рабочих дня" data-dservice="Экспресс-почта BTS / EMU / UzPost">
+                Самарканд
+              </button>
+              <button type="button" class="city-pill" data-dcity="Навои" data-dtime="1 рабочий день" data-dservice="Быстрая отправка BTS / EMU / Такси-почта">
+                Навои
+              </button>
+              <button type="button" class="city-pill" data-dcity="Кашкадарья (Карши)" data-dtime="1–2 рабочих дня" data-dservice="Почта BTS / EMU / UzPost">
+                Карши
+              </button>
+              <button type="button" class="city-pill" data-dcity="Фергана / Маргилан / Коканд" data-dtime="2–3 рабочих дня" data-dservice="Надёжная упаковка + BTS / EMU / Fargo">
+                Фергана / Коканд
+              </button>
+              <button type="button" class="city-pill" data-dcity="Андижан" data-dtime="2–3 рабочих дня" data-dservice="Надёжная упаковка + BTS / EMU">
+                Андижан
+              </button>
+              <button type="button" class="city-pill" data-dcity="Наманган" data-dtime="2–3 рабочих дня" data-dservice="Надёжная упаковка + BTS / EMU">
+                Наманган
+              </button>
+              <button type="button" class="city-pill" data-dcity="Хорезм (Ургенч / Хива)" data-dtime="1–2 рабочих дня" data-dservice="Экспресс-отправка BTS / EMU">
+                Ургенч / Хива
+              </button>
+              <button type="button" class="city-pill" data-dcity="Каракалпакстан (Нукус)" data-dtime="2–3 рабочих дня" data-dservice="Бережная упаковка + BTS / EMU">
+                Нукус
+              </button>
+              <button type="button" class="city-pill" data-dcity="Только онлайн (PDF формат)" data-dtime="За 5 минут после оплаты!" data-dservice="Мгновенная отправка файлов в Telegram или WhatsApp">
+                Онлайн (PDF)
+              </button>
+            </div>
+
+            <div class="ct-ticket-perf" aria-hidden="true"></div>
+
+            <div class="ct-ticket-result" id="deliveryCityResultBox">
+              <div class="ct-res-box">
+                <span class="ct-res-ico"><i data-lucide="clock"></i></span>
+                <div class="ct-res-copy">
+                  <span>Срок доставки</span>
+                  <strong id="dCityTimeText">День в день (за 1–3 часа по готовности)</strong>
+                </div>
+              </div>
+              <div class="ct-res-box">
+                <span class="ct-res-ico"><i data-lucide="truck"></i></span>
+                <div class="ct-res-copy">
+                  <span>Способ получения</span>
+                  <strong id="dCityServiceText">Яндекс Доставка / Курьер по Бухаре / Самовывоз</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- НИЖНИЙ БЛОК: КАК ПРОХОДИТ ЗАКАЗ (4 ШАГА) -->
+        <div class="ct-journey">
+          <div class="ct-journey-head">
+            <h3>Как проходит заказ</h3>
+            <span>От идеи до готового подарка — 4 простых шага</span>
+          </div>
+          <div class="ct-journey-grid">
+            <div class="ct-step">
+              <div class="ct-step-top">
+                <span class="ct-step-num">01</span>
+                <span class="ct-step-ico"><i data-lucide="layout-grid"></i></span>
+              </div>
+              <strong>Выбираете товар</strong>
+              <p>В каталоге или пишете нам свою идею</p>
+            </div>
+            <div class="ct-step">
+              <div class="ct-step-top">
+                <span class="ct-step-num">02</span>
+                <span class="ct-step-ico"><i data-lucide="image-plus"></i></span>
+              </div>
+              <strong>Присылаете фото</strong>
+              <p>В Telegram без потери качества</p>
+            </div>
+            <div class="ct-step">
+              <div class="ct-step-top">
+                <span class="ct-step-num">03</span>
+                <span class="ct-step-ico"><i data-lucide="sparkles"></i></span>
+              </div>
+              <strong>Согласуем макет</strong>
+              <p>Показываем превью перед печатью</p>
+            </div>
+            <div class="ct-step">
+              <div class="ct-step-top">
+                <span class="ct-step-num">04</span>
+                <span class="ct-step-ico"><i data-lucide="package-check"></i></span>
+              </div>
+              <strong>Получаете заказ</strong>
+              <p>Курьер, почта или мгновенный PDF</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+
+  <!-- ПОДВАЛ САЙТА -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px;">
+            <div class="brand-logo-circle" style="width: 54px; height: 54px;">
+              <img src="/photo_2026-11-28_20-19-20.jpg" alt="Memory Print" />
+            </div>
+            <div>
+              <div style="font-family: var(--font-hand); font-size: 28px; color: #fff; line-height: 1;">Memory Print</div>
+              <div style="font-size: 12px; color: #ff9ec0;">Print Your Happiness · @memoryprint_uz</div>
+            </div>
+          </div>
+          
+        </div>
+
+        <div>
+          <h4 style="margin: 0 0 12px; color: #fff; font-family: var(--font-display); font-size: 14px;">Страницы и разделы</h4>
+          <div style="display: grid; gap: 7px; font-size: 13px;">
+            <a href="/" data-route="/">Главная страница</a>
+            <a href="/catalog" data-route="/catalog">Каталог продукции</a>
+            <a href="/prices" data-route="/prices">Прайс-лист на услуги</a>
+            <a href="/delivery" data-route="/delivery">Доставка и Контакты</a>
+          </div>
+        </div>
+
+        <div>
+          <h4 style="margin: 0 0 12px; color: #fff; font-family: var(--font-display); font-size: 14px;">Контакты</h4>
+          <div style="display: grid; gap: 8px; font-size: 13px;">
+            <a id="footerWa" href="https://wa.me/998930005338" target="_blank" rel="noopener">WhatsApp: +998 93 000 53 38</a>
+            <a id="footerTg" href="https://t.me/memoryprint_uz" target="_blank" rel="noopener">Telegram: @memoryprint_uz</a>
+            <a id="footerIg" href="https://instagram.com/memoryprint_uz" target="_blank" rel="noopener">Instagram: @memoryprint_uz</a>
+            <span>г. Бухара · Доставка по всему Узбекистану</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>© 2026 Memory Print (@memoryprint_uz). Все права защищены.</span>
+        <a href="/admin" class="admin-footer-link">
+          <i data-lucide="layout-dashboard" style="width: 15px; height: 15px;"></i> Админ-панель
+        </a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ЗАКРЕПЛЁННЫЕ TELEGRAM И WHATSAPP ВНИЗУ СПРАВА (НА ПК) -->
+  <div class="floating-socials">
+    <a id="floatTgBtn" href="https://t.me/memoryprint_uz" target="_blank" rel="noopener" class="float-btn tg" title="Написать в Telegram">
+      <i data-lucide="send"></i>
+    </a>
+    <a id="floatWaBtn" href="https://wa.me/998930005338" target="_blank" rel="noopener" class="float-btn wa" title="Написать в WhatsApp">
+      <i data-lucide="message-circle"></i>
+    </a>
+  </div>
+
+  <!-- ПОЛНОЭКРАННОЕ МОДАЛЬНОЕ ОКНО КАТЕГОРИЙ КАТАЛОГА (КАК В UZUM.UZ) -->
+  <div class="uzum-fullscreen-modal" id="uzumCatalogModal" aria-hidden="true">
+    <div class="uzum-modal-topbar">
+      <div class="container uzum-modal-topbar-inner">
+        <div class="uzum-modal-title-row">
+          <div style="display: flex; align-items: center; gap: 9px;">
+            <div class="brand-logo-circle" style="width: 34px; height: 34px;">
+              <img src="/photo_2026-11-28_20-19-20.jpg" alt="Memory Print" />
+            </div>
+            <strong style="font-family: var(--font-display); font-size: 16px; font-weight: 900;">Каталог категорий</strong>
+          </div>
+          <button type="button" class="close-btn" id="closeUzumModalBtn" aria-label="Закрыть каталог">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+
+        <div class="uzum-search-wrap">
+          <div class="uzum-search-field">
+            <i data-lucide="search"></i>
+            <input
+              type="search"
+              id="uzumMobileSearchInput"
+              placeholder="Искать товары и категории..."
+              autocomplete="off"
+            />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="container uzum-modal-scroll-body">
+      <!-- Верхние быстрые разделы со стрелкой > как в Uzum.uz -->
+      <div class="uzum-featured-list" id="uzumFeaturedList"></div>
+
+      <!-- Основной список категорий: клик по названию сразу открывает раздел, клик по стрелке ⌄ раскрывает список внутри -->
+      <div class="uzum-categories-list" id="uzumCategoriesList"></div>
+    </div>
+  </div>
+
+  <!-- НИЖНЯЯ МОБИЛЬНАЯ ТАБ-ПАНЕЛЬ (КНОПКА «КАТАЛОГ» ОТКРЫВАЕТ И ЗАКРЫВАЕТ ПОЛНОЭКРАННОЕ МОДАЛЬНОЕ ОКНО КАТЕГОРИЙ!) -->
+  <nav class="mobile-tabbar" aria-label="Быстрая мобильная панель">
+    <a href="/" data-route="/" class="tabbar-item active">
+      <i data-lucide="home"></i>
+      <span>Главная</span>
+    </a>
+    <button type="button" class="tabbar-item" id="mobileTabCatalogBtn">
+      <i data-lucide="layout-grid"></i>
+      <span>Каталог</span>
+    </button>
+    <button type="button" class="tabbar-item tabbar-cart-pill" id="mobileTabCartBtn">
+      <i data-lucide="shopping-bag"></i>
+      <span>Заказ</span>
+      <span class="tabbar-badge" id="mobileTabCartCount">0</span>
+    </button>
+    <a href="/prices" data-route="/prices" class="tabbar-item">
+      <i data-lucide="receipt-text"></i>
+      <span>Прайс</span>
+    </a>
+    <a href="/delivery" data-route="/delivery" class="tabbar-item">
+      <i data-lucide="truck"></i>
+      <span>Контакты</span>
+    </a>
+  </nav>
+
+  <!-- МОДАЛЬНОЕ ОКНО БЫСТРОГО ПРОСМОТРА ТОВАРА -->
+  <div class="modal-backdrop" id="quickViewModal">
+    <div class="modal-window">
+      <div class="modal-head">
+        <h3 id="qvTitle">Товар</h3>
+        <button type="button" class="close-btn" data-close-modal="quickViewModal" aria-label="Закрыть">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div id="qvBody"></div>
+    </div>
+  </div>
+
+  <!-- ОФОРМЛЕНИЕ ЗАКАЗА: 3 понятных шага -->
+  <div class="modal-backdrop" id="cartModal">
+    <div class="modal-window checkout-modal-window co-window">
+      <div class="modal-head co-head">
+        <h3>Оформление заказа</h3>
+        <button type="button" class="close-btn" data-close-modal="cartModal" aria-label="Закрыть">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <div class="co-grid">
+        <!-- Шаг 1 -->
+        <section class="co-card co-order">
+          <div class="co-step">
+            <span class="co-step-num">1</span>
+            <strong>Ваш заказ</strong>
+            <span class="checkout-count-pill" id="checkoutItemsCountPill">0 поз.</span>
+            <button type="button" class="checkout-clear-btn" id="clearCartAllBtn" title="Очистить">
+              <i data-lucide="trash-2"></i><span>Очистить</span>
+            </button>
+          </div>
+          <div id="cartItemsContainer" class="cart-items-list"></div>
+          <div class="co-total">
+            <span>Итого</span>
+            <strong id="cartTotalSum">0 сум</strong>
+          </div>
+        </section>
+
+        <form id="checkoutForm" class="co-form">
+          <!-- Шаг 2 -->
+          <section class="co-card">
+            <div class="co-step"><span class="co-step-num">2</span><strong>Ваши контакты</strong></div>
+            <div class="co-fields">
+              <div class="form-field">
+                <label for="orderName">Имя</label>
+                <input type="text" id="orderName" required placeholder="Как к вам обращаться" autocomplete="name" />
+              </div>
+              <div class="form-field">
+                <label for="orderPhone">Телефон</label>
+                <input type="tel" id="orderPhone" required placeholder="+998 (90) 123-45-67" autocomplete="tel" inputmode="tel" />
+              </div>
+            </div>
+          </section>
+
+          <!-- Шаг 3 -->
+          <section class="co-card">
+            <div class="co-step"><span class="co-step-num">3</span><strong id="checkoutStep2Label">Как получить</strong></div>
+
+            <!-- Особый блок цифрового получения для PDF-заказов -->
+            <div class="co-pdf-panel" id="pdfCheckoutPanel" style="display: none;">
+              <div class="co-pdf-head">
+                <i data-lucide="zap"></i>
+                <div>
+                  <strong>Электронная отправка PDF за 5 минут</strong>
+                  <span id="pdfCheckoutDesc">Доставка курьером не нужна — отправим готовые файлы сразу в мессенджер.</span>
+                </div>
+              </div>
+
+              <div class="co-pdf-channels" id="pdfChannelSwitch">
+                <button type="button" class="co-pdf-ch active" data-pdf-ch="telegram">
+                  <i data-lucide="send"></i> В Telegram
+                </button>
+                <button type="button" class="co-pdf-ch" data-pdf-ch="whatsapp">
+                  <i data-lucide="message-circle"></i> В WhatsApp
+                </button>
+              </div>
+
+              <div class="form-field" id="pdfTgUsernameWrap" style="margin-top: 8px;">
+                <label for="orderTelegramHandle">Ваш Telegram @username <em>(необязательно)</em></label>
+                <input type="text" id="orderTelegramHandle" placeholder="@username" autocomplete="off" />
+              </div>
+            </div>
+
+            <div class="co-fields" id="physicalDeliveryFields" style="grid-template-columns: 1fr;">
+              <div class="form-field" id="orderCityFieldWrap">
+                <label for="orderCity">Город</label>
+                <select id="orderCity">
+                  <option value="г. Бухара">г. Бухара</option>
+                  <option value="г. Ташкент и область">г. Ташкент и область</option>
+                  <option value="Самарканд">Самарканд</option>
+                  <option value="Навои">Навои</option>
+                  <option value="Кашкадарья (Карши)">Кашкадарья (Карши)</option>
+                  <option value="Фергана / Маргилан / Коканд">Фергана / Маргилан / Коканд</option>
+                  <option value="Андижан">Андижан</option>
+                  <option value="Наманган">Наманган</option>
+                  <option value="Хорезм (Ургенч / Хива)">Хорезм (Ургенч / Хива)</option>
+                  <option value="Каракалпакстан (Нукус)">Каракалпакстан (Нукус)</option>
+                  <option value="Сурхандарья (Термез)">Сурхандарья (Термез)</option>
+                  <option value="Джизак / Сырдарья">Джизак / Сырдарья</option>
+                  <option value="Только онлайн (PDF формат)">Только онлайн (PDF)</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="co-design-toggle" id="coDesignToggleWrap">
+              <input type="checkbox" id="orderIsCustom" />
+              <span class="co-design-text">
+                <strong>Нужен свой дизайн</strong>
+                <small>Фото, логотип или надпись отправите в Telegram</small>
+              </span>
+              <span class="co-switch" aria-hidden="true"></span>
+            </label>
+
+            <div class="form-field">
+              <label for="orderNotes">Комментарий <em>(необязательно)</em></label>
+              <input type="text" id="orderNotes" placeholder="Надпись, дата, цвет…" />
+            </div>
+          </section>
+
+          <div class="co-actions">
+            <button type="submit" class="btn-primary co-main-btn" id="checkoutPrimarySubmitBtn">
+              <i data-lucide="check-circle-2"></i>
+              <span id="checkoutPrimarySubmitText">Подтвердить заказ</span>
+            </button>
+            <button type="button" class="btn-tg-solid co-tg-btn" id="submitViaTelegramBtn" title="Отправить заказ в Telegram">
+              <i data-lucide="send"></i>
+              <span>В Telegram</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ЛАЙТБОКС ПРОСМОТРА ФОТО -->
+  <div class="modal-backdrop" id="lightboxModal">
+    <div class="lightbox-window">
+      <button
+        type="button"
+        class="close-btn lightbox-close-btn"
+        data-close-modal="lightboxModal"
+        aria-label="Закрыть фото"
+      >
+        <i data-lucide="x"></i>
+      </button>
+      <img id="lightboxImg" src="" alt="Memory Print" />
+      <div id="lightboxCaption" style="margin-top: 10px; color: #fff; font-weight: 700; text-align: center; font-size: 13px;"></div>
+    </div>
+  </div>
+
+  <!-- ВСПЛЫВАЮЩЕЕ УВЕДОМЛЕНИЕ СВЕРХУ (НИКОГДА НЕ ПЕРЕКРЫВАЕТ НИЖНЕЕ МЕНЮ!) -->
+  <div class="toast" id="toastBox">
+    <i data-lucide="check-circle-2"></i>
+    <span id="toastText">Добавлено в заказ</span>
+  </div>
+
+  <script src="/vendor/lucide/lucide.min.js"></script>
+  <script src="/vendor/swiper/swiper-bundle.min.js"></script>
+  <script src="/vendor/confetti/confetti.browser.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

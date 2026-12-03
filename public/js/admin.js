@@ -1,0 +1,2760 @@
+/* ==========================================================================
+   Memory Print v3.0 — Визуальная Админ-студия с живым предпросмотром карточек
+   ========================================================================== */
+
+const STUDIO_ICONS = [
+  'heart',
+  'contact-round',
+  'book-open',
+  'camera',
+  'gift',
+  'calendar-days',
+  'sparkles',
+  'puzzle',
+  'graduation-cap',
+  'file-text',
+  'award',
+  'key-round'
+];
+
+const COLOR_THEMES = [
+  { id: 'pink', label: 'Нежно-розовый' },
+  { id: 'amber', label: 'Тёплый персик' },
+  { id: 'purple', label: 'Лавандовый' },
+  { id: 'peach', label: 'Пудровый' },
+  { id: 'mint', label: 'Мятный' },
+  { id: 'sky', label: 'Небесный' },
+  { id: 'rose', label: 'Яркая роза' }
+];
+
+const HERO_MOOD_PRESETS = {
+  classic: {
+    heroBadge: 'Маленькая деталь с большим смыслом',
+    heroTitleStart: 'Memory Print —',
+    heroTitleAccent: 'Воплощаем ваши идеи',
+    heroTitleEnd: 'в жизнь!',
+    heroAccentTheme: 'rose',
+    heroSubtitle:
+      'Современная типография и студия душевных фотоподарков в Узбекистане. Печатаем стильные визитки, фотокниги, полароиды, подарочные боксы и готовые PDF-материалы.',
+    heroStampText: 'С любовью',
+    heroQuoteText: 'Идеи, которые сохраняют ваши воспоминания',
+    promoRibbonActive: false
+  },
+  holidays: {
+    heroBadge: 'Время дарить тёплые эмоции близким',
+    heroTitleStart: 'Подарки, которые',
+    heroTitleAccent: 'трогают до глубины',
+    heroTitleEnd: 'сердца!',
+    heroAccentTheme: 'sunset',
+    heroSubtitle:
+      'Готовые подарочные боксы с атласной лентой, фотокниги, снимки Polaroid, именные открытки и брелоки с доставкой по всему Узбекистану.',
+    heroStampText: 'Праздничная серия',
+    heroQuoteText: 'Каждый бокс упакован вручную и готов к вручению',
+    promoRibbonActive: true,
+    promoRibbonText: 'Праздничная упаковка с лентой и именная открытка к подарочным наборам!'
+  },
+  wedding: {
+    heroBadge: 'Для самых важных семейных событий',
+    heroTitleStart: 'Сохраните вашу',
+    heroTitleAccent: 'особенную историю',
+    heroTitleEnd: 'навсегда!',
+    heroAccentTheme: 'violet',
+    heroSubtitle:
+      'Премиальные свадебные и семейные фотокниги в твёрдой обложке, пригласительные в конвертах с печатью и нежные фотоальбомы.',
+    heroStampText: 'Особый день',
+    heroQuoteText: 'Семейные альбомы, которые передают из поколения в поколение',
+    promoRibbonActive: true,
+    promoRibbonText: 'Индивидуальная вёрстка разворотов фотокниги включена в заказ!'
+  },
+  kids: {
+    heroBadge: 'Учёба и развитие с удовольствием',
+    heroTitleStart: 'Яркие игры и',
+    heroTitleAccent: 'обучающие наборы',
+    heroTitleEnd: 'для детей!',
+    heroAccentTheme: 'rose',
+    heroSubtitle:
+      'Развивающие игры на липучках, двуязычные карточки (узбекский + русский), детские фотоальбомы и мгновенные цифровые PDF-материалы.',
+    heroStampText: 'Детям 1–7 лет',
+    heroQuoteText: 'Плотная безопасная ламинация и добрые иллюстрации',
+    promoRibbonActive: true,
+    promoRibbonText: 'Мгновенная отправка электронных PDF-наборов в Telegram за 5 минут!'
+  },
+  business: {
+    heroBadge: 'Полиграфия, которая привлекает клиентов',
+    heroTitleStart: 'Стильное лицо',
+    heroTitleAccent: 'вашего бренда',
+    heroTitleEnd: 'за 1 день!',
+    heroAccentTheme: 'berry',
+    heroSubtitle:
+      'Визитки на плотном картоне 300 г/м², флаеры, сертификаты для курсов, меню, брендированные стикеры для селлеров и корпоративные наборы.',
+    heroStampText: 'Для бизнеса',
+    heroQuoteText: 'Разработаем макет с логотипом и QR-кодом под ключ',
+    promoRibbonActive: true,
+    promoRibbonText: 'При заказе тиража визиток и флаеров — бесплатная проверка макета!'
+  }
+};
+
+const ADMIN_TABS = ['products', 'banners', 'categories', 'prices', 'orders', 'settings'];
+
+function getAdminTabFromPath() {
+  const m = String(window.location.pathname || '').match(/^\/admin\/([a-z-]+)\/?$/i);
+  if (m && ADMIN_TABS.includes(m[1])) return m[1];
+  return 'products';
+}
+
+// Удаляем старый постоянный токен из localStorage, чтобы после закрытия/выхода всегда требовался повторный вход
+try {
+  localStorage.removeItem('mp_admin_token');
+} catch {}
+
+const adminState = {
+  token: sessionStorage.getItem('mp_admin_token') || '',
+  prodQuery: '',
+  prodCatFilter: 'all',
+  orderFilter: 'all',
+  orderSort: 'newest',
+  orderQuery: '',
+  orderPage: 0,
+  pendingDeleteAction: null,
+  editorDirty: false,
+  mobilePreviewPinned: localStorage.getItem('mp_admin_mobile_preview_pinned') !== '0',
+  activeTab: getAdminTabFromPath(),
+  data: {
+    dbStatus: {},
+    settings: {},
+    categories: [],
+    banners: [],
+    products: [],
+    priceGroups: [],
+    orders: [],
+    catalogGallerySheets: [],
+    uploadedImages: []
+  }
+};
+
+function esc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmtSum(n) {
+  return `${Number(n || 0).toLocaleString('ru-RU')} сум`;
+}
+
+function formatNumberSpaced(val) {
+  const digits = String(val ?? '').replace(/\D/g, '');
+  if (!digits) return '';
+  return Number(digits).toLocaleString('ru-RU');
+}
+
+function parseSpacedNumber(val) {
+  const digits = String(val ?? '').replace(/\D/g, '');
+  return digits ? Number(digits) : 0;
+}
+
+function makeAutoProductPriceLabel(priceNum) {
+  const n = Number(priceNum) || 0;
+  return n > 0 ? `от ${n.toLocaleString('ru-RU')} сум/шт` : 'по запросу';
+}
+
+function formatUzPhoneMask(rawValue) {
+  let digits = String(rawValue || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('998')) {
+    digits = digits.slice(3);
+  } else if (digits.startsWith('8') && digits.length > 9) {
+    digits = digits.slice(1);
+  }
+  digits = digits.slice(0, 9);
+  let out = '+998';
+  if (digits.length > 0) out += ` (${digits.slice(0, 2)}`;
+  if (digits.length >= 2) out += `) ${digits.slice(2, 5)}`;
+  if (digits.length >= 5) out += `-${digits.slice(5, 7)}`;
+  if (digits.length >= 7) out += `-${digits.slice(7, 9)}`;
+  return out;
+}
+
+function refreshAdminIcons() {
+  if (window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  }
+}
+
+function showAdminToast(msg) {
+  const box = document.getElementById('adminToast');
+  const txt = document.getElementById('adminToastText');
+  if (!box) return;
+  if (txt) txt.textContent = msg;
+  box.classList.add('show');
+  clearTimeout(box._t);
+  box._t = setTimeout(() => box.classList.remove('show'), 2500);
+}
+
+async function apiFetch(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (adminState.token) {
+    headers.Authorization = `Bearer ${adminState.token}`;
+  }
+  if (!(options.body instanceof FormData) && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const res = await fetch(url, { ...options, headers });
+  const json = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    logoutAdmin();
+    throw new Error('Сессия завершена — войдите снова');
+  }
+  if (!res.ok) {
+    throw new Error(json.error || 'Ошибка запроса');
+  }
+  return json;
+}
+
+async function uploadPhotoFile(fileInput, onUploaded) {
+  const file = fileInput.files?.[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('photo', file);
+  try {
+    const res = await apiFetch('/api/admin/upload', { method: 'POST', body: fd });
+    if (res.url) {
+      onUploaded(res.url);
+      showAdminToast('Фотография загружена');
+    }
+  } catch (err) {
+    showAdminToast(err.message);
+  }
+}
+
+async function uploadMultiplePhotoFiles(fileInput, onUploadedUrls) {
+  const files = Array.from(fileInput.files || []);
+  if (!files.length) return;
+  const fd = new FormData();
+  files.forEach((f) => fd.append('photos', f));
+  try {
+    const res = await apiFetch('/api/admin/upload', { method: 'POST', body: fd });
+    const urls = Array.isArray(res.urls) && res.urls.length ? res.urls : res.url ? [res.url] : [];
+    if (urls.length) {
+      onUploadedUrls(urls);
+      showAdminToast(`Загружено фото: ${urls.length}`);
+    }
+  } catch (err) {
+    showAdminToast(err.message);
+  } finally {
+    fileInput.value = '';
+  }
+}
+
+function getRandomCardTheme() {
+  const pool = COLOR_THEMES.map((t) => t.id);
+  return pool[Math.floor(Math.random() * pool.length)] || 'pink';
+}
+
+function getRandomBannerTheme() {
+  const pool = ['rose', 'amber', 'violet', 'emerald'];
+  return pool[Math.floor(Math.random() * pool.length)] || 'rose';
+}
+
+function syncMobileBarsVisibility(loggedIn) {
+  const mh = document.getElementById('mobileAdminHeader');
+  const mt = document.getElementById('mobileAdminTabbar');
+  if (mh) mh.style.display = loggedIn ? '' : 'none';
+  if (mt) mt.style.display = loggedIn ? '' : 'none';
+}
+
+function logoutAdmin() {
+  adminState.token = '';
+  adminState.editorDirty = false;
+  try {
+    localStorage.removeItem('mp_admin_token');
+    sessionStorage.removeItem('mp_admin_token');
+  } catch {}
+  document.getElementById('editorModal')?.classList.remove('open');
+  document.getElementById('confirmDeleteModal')?.classList.remove('open');
+  syncAdminModalScrollLock();
+  document.getElementById('adminApp').style.display = 'none';
+  syncMobileBarsVisibility(false);
+  const loginForm = document.getElementById('adminLoginForm');
+  if (loginForm) loginForm.reset();
+  const loginInp = document.getElementById('loginInput');
+  const pwdInp = document.getElementById('passwordInput');
+  if (loginInp) loginInp.value = '';
+  if (pwdInp) {
+    pwdInp.value = '';
+    pwdInp.type = 'password';
+  }
+  document.getElementById('loginError')?.classList.remove('show');
+  document.getElementById('loginScreen').style.display = 'flex';
+  if (window.location.pathname !== '/admin/login') {
+    window.history.replaceState({}, '', '/admin/login');
+  }
+  refreshAdminIcons();
+}
+
+function switchAdminTab(tabName, updateUrl = true) {
+  const safeTab = ADMIN_TABS.includes(tabName) ? tabName : 'products';
+  adminState.activeTab = safeTab;
+  document.querySelectorAll('[data-tab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === safeTab);
+  });
+  document.querySelectorAll('.tab-pane').forEach((p) => p.classList.remove('active'));
+  document.getElementById(`tab-${safeTab}`)?.classList.add('active');
+  if (updateUrl) {
+    const targetPath = `/admin/${safeTab}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({ tab: safeTab }, '', targetPath);
+    }
+  }
+  window.scrollTo({ top: 0, behavior: 'auto' });
+}
+
+async function loadAdminData() {
+  try {
+    const data = await apiFetch('/api/admin/bootstrap');
+    adminState.data = data;
+    document.getElementById('loginScreen').style.display = 'none';
+    document.getElementById('adminApp').style.display = 'grid';
+    syncMobileBarsVisibility(true);
+    const initialTab = getAdminTabFromPath();
+    switchAdminTab(initialTab, false);
+    const targetPath = `/admin/${initialTab}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.replaceState({ tab: initialTab }, '', targetPath);
+    }
+    renderDashboard();
+  } catch {
+    logoutAdmin();
+  }
+}
+
+function renderStatusBadge(isActive, labelOn = 'Активен', labelOff = 'Скрыт') {
+  return isActive
+    ? `<span class="ui-badge green"><i data-lucide="check-circle-2"></i> ${esc(labelOn)}</span>`
+    : `<span class="ui-badge muted"><i data-lucide="eye-off"></i> ${esc(labelOff)}</span>`;
+}
+
+function renderBannerTypeBadge(type) {
+  const map = {
+    discount: { cls: 'rose', icon: 'percent', label: 'Скидка / Акция' },
+    promo: { cls: 'amber', icon: 'gift', label: 'Подарок / Комбо' },
+    vacancy: { cls: 'violet', icon: 'briefcase', label: 'Вакансия' },
+    news: { cls: 'blue', icon: 'sparkles', label: 'Новинка' }
+  };
+  const cfg = map[type] || map.discount;
+  return `<span class="ui-badge ${cfg.cls}"><i data-lucide="${cfg.icon}"></i> ${cfg.label}</span>`;
+}
+
+function renderDashboard() {
+  const d = adminState.data;
+  const setCount = (id, n) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(n);
+  };
+  setCount('statProducts', (d.products || []).length);
+  setCount('statCategories', (d.categories || []).length);
+  setCount('statBanners', (d.banners || []).length);
+  setCount('statPrices', (d.priceGroups || []).length);
+  setCount('statOrders', (d.orders || []).length);
+
+  const isOk = Boolean(d.dbStatus?.connected);
+  ['mobileDbDot', 'desktopDbDot'].forEach((id) => {
+    const dot = document.getElementById(id);
+    if (dot) {
+      dot.className = `db-dot-indicator ${isOk ? 'ok' : 'warn'}`;
+      dot.title = isOk ? 'MongoDB подключена' : d.dbStatus?.error || 'Автономный режим';
+    }
+  });
+  ['mobileDbText', 'desktopDbText'].forEach((id) => {
+    const txt = document.getElementById(id);
+    if (txt) txt.textContent = isOk ? 'MongoDB активна' : 'Локальная БД';
+  });
+
+  renderProductsTable();
+  renderBannersTable();
+  renderCategoriesTable();
+  renderPricesList();
+  renderOrdersTable();
+  populateSettingsForm();
+  refreshAdminIcons();
+}
+
+// ==================== 1. FAST PRODUCT CREATOR WITH VISUAL CARDS & LIVE PREVIEW ====================
+function renderProductsTable() {
+  const grid = document.getElementById('productsCardsGrid');
+  const catPills = document.getElementById('adminProdCatPills');
+  if (!grid) return;
+
+  const allProds = adminState.data.products || [];
+  const cats = adminState.data.categories || [];
+  const q = adminState.prodQuery.trim().toLowerCase();
+
+  if (catPills) {
+    const activeCatObj = cats.find((c) => c.slug === adminState.prodCatFilter);
+    const activeCount = activeCatObj
+      ? allProds.filter((p) => p.categorySlug === activeCatObj.slug).length
+      : allProds.length;
+
+    const lblEl = document.getElementById('adminCatPickerLabel');
+    const cntEl = document.getElementById('adminCatPickerCount');
+    const resetBtn = document.getElementById('adminCatResetBtn');
+    if (lblEl) lblEl.textContent = activeCatObj ? activeCatObj.name : 'Все разделы';
+    if (cntEl) cntEl.textContent = String(activeCount);
+    if (resetBtn) resetBtn.style.display = activeCatObj ? 'inline-flex' : 'none';
+
+    const allRow = `
+      <button type="button" class="admin-cat-opt ${adminState.prodCatFilter === 'all' ? 'active' : ''}" data-admin-pcat="all">
+        <span class="admin-cat-opt-left">
+          <span class="admin-cat-opt-ico"><i data-lucide="layout-grid"></i></span>
+          <span class="admin-cat-opt-name">Все разделы</span>
+        </span>
+        <span class="admin-cat-opt-cnt">${allProds.length}</span>
+      </button>
+    `;
+    const cRows = cats.length
+      ? cats
+          .map((c) => {
+            const cnt = allProds.filter((p) => p.categorySlug === c.slug).length;
+            return `
+              <button type="button" class="admin-cat-opt ${adminState.prodCatFilter === c.slug ? 'active' : ''}" data-admin-pcat="${esc(c.slug)}">
+                <span class="admin-cat-opt-left">
+                  <span class="admin-cat-opt-ico"><i data-lucide="${esc(c.icon || 'sparkles')}"></i></span>
+                  <span class="admin-cat-opt-name">${esc(c.name)}</span>
+                </span>
+                <span class="admin-cat-opt-cnt">${cnt}</span>
+              </button>
+            `;
+          })
+          .join('')
+      : `<div style="grid-column:1/-1; padding:10px 12px; font-size:12px; color:var(--ink-500); text-align:center;">Категорий пока нет — создайте их во вкладке «Разделы».</div>`;
+    catPills.innerHTML = allRow + cRows;
+  }
+
+  const list = allProds.filter((p) => {
+    const matchCat = adminState.prodCatFilter === 'all' || p.categorySlug === adminState.prodCatFilter;
+    const matchQ =
+      !q ||
+      (p.title || '').toLowerCase().includes(q) ||
+      (p.description || '').toLowerCase().includes(q) ||
+      (p.categoryName || '').toLowerCase().includes(q);
+    return matchCat && matchQ;
+  });
+
+  if (list.length === 0) {
+    const emptyMsg =
+      allProds.length === 0
+        ? 'Товаров пока нет — нажмите «Добавить товар».'
+        : 'По вашему запросу товаров не найдено.';
+    grid.innerHTML = `<div class="admin-empty-state">${emptyMsg}</div>`;
+    refreshAdminIcons();
+    return;
+  }
+
+  grid.innerHTML = list
+    .map((p) => {
+      const photos = Array.isArray(p.images) && p.images.length
+        ? p.images.filter(Boolean)
+        : p.image
+        ? [p.image]
+        : p.catalogSheet
+        ? [p.catalogSheet]
+        : [];
+      const mainPhoto = photos[0] || '';
+      const hasPhoto = Boolean(mainPhoto);
+      const theme = esc(p.themeColor || 'pink');
+      const isActive = p.active !== false;
+      const catLabel = esc(
+        p.categoryName || cats.find((c) => c.slug === p.categorySlug)?.shortName || 'Каталог'
+      );
+
+      return `
+        <article class="admin-store-card ${isActive ? '' : 'is-hidden-prod'}">
+          <div class="admin-card-visual live-prod-visual theme-${theme} ${hasPhoto ? 'has-photo' : ''}" data-edit-product="${esc(p._id)}" title="Нажмите для редактирования">
+            ${p.badge ? `<span class="live-prod-badge">${esc(p.badge)}</span>` : ''}
+            ${
+              photos.length > 1
+                ? `<span class="admin-photo-count-pill"><i data-lucide="images"></i> ${photos.length}</span>`
+                : ''
+            }
+            <span
+              class="admin-status-dot ${isActive ? 'is-on' : 'is-off'}"
+              title="${isActive ? 'Показывается на витрине' : 'Скрыт с витрины'}"
+            >
+              <i data-lucide="${isActive ? 'check' : 'eye-off'}"></i>
+            </span>
+
+            ${
+              hasPhoto
+                ? `<img src="${esc(mainPhoto)}" alt="${esc(p.title)}" loading="lazy" />`
+                : `
+                  <div class="live-prod-icon">
+                    <i data-lucide="${esc(p.icon || 'camera')}"></i>
+                  </div>
+                  <span class="admin-card-cat-chip">${catLabel}</span>
+                `
+            }
+          </div>
+
+          <div class="admin-card-body">
+            <h3 class="admin-card-title" data-edit-product="${esc(p._id)}">${esc(p.title)}</h3>
+            <p class="admin-card-desc">${esc(p.description || 'Без описания')}</p>
+
+            <div class="admin-card-price-row">
+              <span class="admin-card-price">${esc(p.priceLabel)}</span>
+              <span class="admin-card-status-text ${isActive ? 'on' : 'off'}">
+                ${isActive ? 'На витрине' : 'Скрыт'}
+              </span>
+            </div>
+
+            <div class="admin-card-actions">
+              <button type="button" class="btn btn-outline admin-card-edit-btn" data-edit-product="${esc(p._id)}">
+                <i data-lucide="pencil"></i>
+                <span>Изменить</span>
+              </button>
+              <button type="button" class="btn btn-danger admin-card-del-btn" data-del-product="${esc(p._id)}" title="Удалить товар">
+                <i data-lucide="trash-2"></i>
+                <span>Удалить</span>
+              </button>
+            </div>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+
+  refreshAdminIcons();
+}
+
+function openProductModal(item = null) {
+  const cats = adminState.data.categories || [];
+  const initialImages = Array.isArray(item?.images) && item.images.length
+    ? item.images.filter(Boolean)
+    : item?.image
+    ? [item.image]
+    : item?.catalogSheet
+    ? [item.catalogSheet]
+    : [];
+
+  const chosenCatInit = cats.find((c) => c.slug === (item?.categorySlug || cats[0]?.slug));
+  const initialPrice = Number(item?.price || 15000);
+
+  const draft = {
+    title: item?.title || '',
+    categorySlug: item?.categorySlug || cats[0]?.slug || 'vizitki-i-flaery',
+    badge: item ? String(item.badge || '').trim() : '',
+    price: initialPrice,
+    priceLabel: makeAutoProductPriceLabel(initialPrice),
+    description: item?.description || '',
+    images: [...initialImages],
+    previewPhotoIdx: 0,
+    cardStyle: 'photo',
+    themeColor: item?.themeColor || getRandomCardTheme(),
+    icon: item?.icon || chosenCatInit?.icon || 'camera',
+    isCustomOnly: Boolean(item?.isCustomOnly),
+    variants: Array.isArray(item?.variants) ? item.variants.map((v) => ({ ...v })) : []
+  };
+
+  const badgesPreset = ['', 'Хит продаж', 'Новинка', 'Подарок', 'Для бизнеса', 'Премиум', 'PDF набор'];
+
+  const html = `
+    <div class="studio-split">
+      <!-- ЗАКРЕПЛЁННОЕ СВЕРХУ ЖИВОЕ ПРЕВЬЮ КАРТОЧКИ (1-В-1 КАК НА САЙТЕ) -->
+      <div class="studio-preview-pane">
+        <div class="preview-label-top">
+          <span><i data-lucide="eye"></i> Так карточка выглядит на сайте</span>
+          <span class="preview-live-hint">Живое превью</span>
+        </div>
+        <div id="liveProductCardPreview"></div>
+      </div>
+
+      <form id="productStudioForm" style="display:grid; gap:12px;">
+        <div class="field">
+          <label>Название товара или услуги *</label>
+          <textarea id="pTitleInp" class="auto-wrap-input" rows="2" required placeholder="Например: Свадебная фотокнига A4">${esc(draft.title)}</textarea>
+        </div>
+
+        <div class="form-grid-admin">
+          <div class="field">
+            <label>Категория</label>
+            <select id="pCatSel">
+              ${
+                cats.length
+                  ? cats
+                      .map(
+                        (c) =>
+                          `<option value="${esc(c.slug)}" ${draft.categorySlug === c.slug ? 'selected' : ''}>${esc(c.name)}</option>`
+                      )
+                      .join('')
+                  : `<option value="">Категорий пока нет (создайте в «Разделах»)</option>`
+              }
+            </select>
+          </div>
+
+          <div class="field">
+            <label>Цена (автоподпись: от сум/шт) *</label>
+            <div class="price-input-with-suffix">
+              <input
+                type="text"
+                inputmode="numeric"
+                id="pPriceInp"
+                value="${esc(formatNumberSpaced(draft.price))}"
+                required
+                placeholder="15 000"
+              />
+              <span class="input-unit-suffix">сум/шт</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- НЕСКОЛЬКО ФОТО ТОВАРА (шапка карточки всегда с фото) -->
+        <div class="field">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <label>Фотографии товара (можно добавить несколько)</label>
+            <span id="pPhotosCountBadge" style="font-size:11px;font-weight:800;color:var(--rose-600);"></span>
+          </div>
+
+          <div class="multi-photos-manager">
+            <div class="multi-photos-grid" id="pPhotosThumbsGrid"></div>
+            <button type="button" class="photo-add-tile-btn" id="pAddPhotosBtn">
+              <i data-lucide="image-plus"></i>
+              <span>+ Добавить фото (можно сразу несколько)</span>
+            </button>
+          </div>
+          <input type="file" id="pFileInput" accept="image/*" multiple style="display:none;" />
+        </div>
+
+        <div class="field">
+          <label>Бейдж на карточку (по умолчанию — без бейджа)</label>
+          <div class="chips-row" id="pBadgesRow">
+            ${badgesPreset
+              .map(
+                (b) => `
+                <button type="button" class="quick-pick-chip ${draft.badge === b ? 'active' : ''}" data-pbadge="${esc(b)}">
+                  ${b ? esc(b) : 'Без бейджа'}
+                </button>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Короткое описание</label>
+          <textarea id="pDescInp" rows="2" placeholder="Материалы, размеры, упаковка или сроки изготовления...">${esc(
+            draft.description
+          )}</textarea>
+        </div>
+
+        <!-- Дополнительные функции: варианты размера / цены -->
+        <details class="compact-extra-details" ${draft.variants.length > 0 ? 'open' : ''}>
+          <summary>
+            <span><i data-lucide="sliders-horizontal"></i> Варианты размера / тиража (${draft.variants.length})</span>
+            <i data-lucide="chevron-down"></i>
+          </summary>
+          <div style="margin-top:10px; display:grid; gap:10px;">
+            <div class="dyn-rows-list" id="pVariantsList"></div>
+            <button type="button" class="btn btn-outline" id="pAddVariantBtn" style="justify-self:start;">
+              <i data-lucide="plus"></i> Добавить вариант цены / формата
+            </button>
+
+            <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px; font-weight:700; padding-top:4px; border-top:1px dashed var(--border);">
+              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                <input type="checkbox" id="pCustomCheck" ${draft.isCustomOnly ? 'checked' : ''} /> Заказ со своим фото в Telegram
+              </label>
+            </div>
+          </div>
+        </details>
+
+        <button type="submit" class="btn btn-rose" style="padding:13px; font-size:13.5px;">
+          <i data-lucide="check-circle-2"></i> ${item ? 'Сохранить изменения' : 'Опубликовать товар'}
+        </button>
+      </form>
+    </div>
+  `;
+
+  showEditorModal(item ? 'Редактирование товара' : 'Новый товар', html);
+
+  const renderPhotosGrid = () => {
+    const gridEl = document.getElementById('pPhotosThumbsGrid');
+    const countEl = document.getElementById('pPhotosCountBadge');
+    if (countEl) {
+      countEl.textContent = draft.images.length > 0 ? `${draft.images.length} фото` : 'Пока без фото';
+    }
+    if (!gridEl) return;
+
+    if (draft.images.length === 0) {
+      gridEl.style.display = 'none';
+      gridEl.innerHTML = '';
+      return;
+    }
+
+    gridEl.style.display = 'grid';
+    if (draft.previewPhotoIdx >= draft.images.length) {
+      draft.previewPhotoIdx = 0;
+    }
+
+    gridEl.innerHTML = draft.images
+      .map(
+        (url, idx) => `
+        <div class="photo-thumb-item ${idx === draft.previewPhotoIdx ? 'is-active' : ''}" data-photo-select="${idx}">
+          <img src="${esc(url)}" alt="Фото ${idx + 1}" />
+          ${
+            idx === 0
+              ? `<span class="photo-main-tag">Главное</span>`
+              : `<button type="button" class="photo-make-main-btn" data-photo-main="${idx}" title="Сделать главным">В начало</button>`
+          }
+          <button type="button" class="photo-remove-btn" data-photo-del="${idx}" title="Удалить фото">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+      `
+      )
+      .join('');
+    refreshAdminIcons();
+  };
+
+  const renderVariantsRows = () => {
+    const wrap = document.getElementById('pVariantsList');
+    if (!wrap) return;
+    wrap.innerHTML = draft.variants
+      .map(
+        (v, idx) => `
+        <div class="dyn-row">
+          <input type="text" placeholder="Вариант (напр. Формат A4)" value="${esc(v.label)}" data-vlabel="${idx}" />
+          <div class="price-input-with-suffix">
+            <input type="text" inputmode="numeric" placeholder="15 000" value="${esc(formatNumberSpaced(v.price || 0))}" data-vprice="${idx}" />
+            <span class="input-unit-suffix">сум</span>
+          </div>
+          <button type="button" class="btn btn-danger dyn-del-btn" data-vdel="${idx}" title="Удалить вариант"><i data-lucide="trash-2"></i></button>
+        </div>`
+      )
+      .join('');
+    refreshAdminIcons();
+    autoSizeWrapInputs(wrap);
+  };
+
+  const renderLiveProductPreview = () => {
+    const box = document.getElementById('liveProductCardPreview');
+    if (!box) return;
+    const catObj = cats.find((c) => c.slug === draft.categorySlug);
+    const catName = catObj ? catObj.shortName || catObj.name : 'Каталог';
+    const activePhoto = draft.images[draft.previewPhotoIdx] || draft.images[0] || '';
+    const hasPhoto = Boolean(activePhoto);
+    draft.priceLabel = makeAutoProductPriceLabel(draft.price);
+
+    box.innerHTML = `
+      <div class="live-prod-card live-prod-storefront-replica">
+        <div class="live-prod-visual theme-${esc(draft.themeColor)} ${hasPhoto ? 'has-photo' : ''}">
+          ${draft.badge ? `<span class="live-prod-badge">${esc(draft.badge)}</span>` : ''}
+          <span class="live-prod-fav-circle"><i data-lucide="heart"></i></span>
+          ${
+            draft.images.length > 1
+              ? `<span class="admin-photo-count-pill"><i data-lucide="images"></i> ${draft.previewPhotoIdx + 1}/${draft.images.length}</span>`
+              : ''
+          }
+          ${
+            hasPhoto
+              ? `<img src="${esc(activePhoto)}" alt="" />`
+              : `<div class="live-prod-icon"><i data-lucide="image-plus"></i></div>
+                 <span style="background:rgba(255,255,255,0.92);padding:3px 10px;border-radius:999px;font-size:10px;font-weight:800;color:var(--ink-700);">${esc(catName)}</span>`
+          }
+        </div>
+        ${
+          draft.images.length > 1
+            ? `<div class="preview-dots-row" style="justify-content:center;display:flex;margin:-4px 0 6px;">
+                ${draft.images
+                  .map(
+                    (_, i) =>
+                      `<button type="button" class="preview-photo-dot ${i === draft.previewPhotoIdx ? 'active' : ''}" data-preview-dot="${i}" aria-label="Фото ${i + 1}"></button>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+        <strong class="live-prod-title">
+          ${esc(draft.title || 'Название вашего товара')}
+        </strong>
+        <p class="live-prod-desc">
+          ${esc(draft.description || 'Короткое описание материалов, формата или комплектации.')}
+        </p>
+        ${
+          draft.variants.length > 0
+            ? `<select style="width:100%;padding:5px 8px;border-radius:9px;border:1px solid #f0d5e0;background:#fff9fb;font-size:11px;font-weight:700;margin-bottom:6px;">
+                ${draft.variants.map((v) => `<option>${esc(v.label || fmtSum(v.price))}</option>`).join('')}
+              </select>`
+            : ''
+        }
+        <div class="live-prod-bottom">
+          <strong class="live-prod-price-text">
+            ${esc(draft.priceLabel)}
+          </strong>
+          <div style="display:flex;align-items:center;gap:5px;">
+            <span class="live-prod-tg-mini"><i data-lucide="send"></i></span>
+            <span class="btn btn-rose" style="padding:6px 10px;font-size:11px;pointer-events:none;border-radius:9px;">
+              <i data-lucide="plus"></i> В заказ
+            </span>
+          </div>
+        </div>
+      </div>
+    `;
+    refreshAdminIcons();
+  };
+
+  renderPhotosGrid();
+  renderVariantsRows();
+  renderLiveProductPreview();
+
+  // Live bindings
+  document.getElementById('liveProductCardPreview')?.addEventListener('click', (e) => {
+    const dot = e.target.closest('[data-preview-dot]');
+    if (!dot) return;
+    draft.previewPhotoIdx = Number(dot.dataset.previewDot) || 0;
+    renderPhotosGrid();
+    renderLiveProductPreview();
+  });
+
+  document.getElementById('pTitleInp')?.addEventListener('input', (e) => {
+    draft.title = e.target.value;
+    renderLiveProductPreview();
+  });
+  document.getElementById('pCatSel')?.addEventListener('change', (e) => {
+    draft.categorySlug = e.target.value;
+    const foundCat = cats.find((c) => c.slug === draft.categorySlug);
+    if (foundCat?.icon) draft.icon = foundCat.icon;
+    renderLiveProductPreview();
+  });
+  document.getElementById('pPriceInp')?.addEventListener('input', (e) => {
+    const num = parseSpacedNumber(e.target.value);
+    draft.price = num;
+    draft.priceLabel = makeAutoProductPriceLabel(num);
+    e.target.value = num > 0 ? formatNumberSpaced(num) : '';
+    renderLiveProductPreview();
+  });
+  document.getElementById('pDescInp')?.addEventListener('input', (e) => {
+    draft.description = e.target.value;
+    renderLiveProductPreview();
+  });
+
+  document.getElementById('pBadgesRow')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-pbadge]');
+    if (!chip) return;
+    const val = chip.dataset.pbadge || '';
+    draft.badge = draft.badge === val && val !== '' ? '' : val;
+    document.querySelectorAll('[data-pbadge]').forEach((b) => b.classList.toggle('active', b.dataset.pbadge === draft.badge));
+    renderLiveProductPreview();
+  });
+
+  const fileInp = document.getElementById('pFileInput');
+  document.getElementById('pAddPhotosBtn')?.addEventListener('click', () => fileInp?.click());
+
+  fileInp?.addEventListener('change', () => {
+    uploadMultiplePhotoFiles(fileInp, (urls) => {
+      draft.images.push(...urls);
+      draft.previewPhotoIdx = draft.images.length - urls.length;
+      renderPhotosGrid();
+      renderLiveProductPreview();
+    });
+  });
+
+  document.getElementById('pPhotosThumbsGrid')?.addEventListener('click', (e) => {
+    const delBtn = e.target.closest('[data-photo-del]');
+    if (delBtn) {
+      e.stopPropagation();
+      const idx = Number(delBtn.dataset.photoDel);
+      draft.images.splice(idx, 1);
+      draft.previewPhotoIdx = Math.max(0, Math.min(draft.previewPhotoIdx, draft.images.length - 1));
+      renderPhotosGrid();
+      renderLiveProductPreview();
+      return;
+    }
+
+    const mainBtn = e.target.closest('[data-photo-main]');
+    if (mainBtn) {
+      e.stopPropagation();
+      const idx = Number(mainBtn.dataset.photoMain);
+      if (idx > 0 && idx < draft.images.length) {
+        const [picked] = draft.images.splice(idx, 1);
+        draft.images.unshift(picked);
+        draft.previewPhotoIdx = 0;
+        renderPhotosGrid();
+        renderLiveProductPreview();
+      }
+      return;
+    }
+
+    const thumb = e.target.closest('[data-photo-select]');
+    if (thumb) {
+      draft.previewPhotoIdx = Number(thumb.dataset.photoSelect) || 0;
+      renderPhotosGrid();
+      renderLiveProductPreview();
+    }
+  });
+
+  document.getElementById('pAddVariantBtn')?.addEventListener('click', () => {
+    draft.variants.push({ label: '', price: draft.price || 10000 });
+    renderVariantsRows();
+    renderLiveProductPreview();
+  });
+
+  document.getElementById('pVariantsList')?.addEventListener('input', (e) => {
+    if (e.target.dataset.vlabel !== undefined) {
+      draft.variants[Number(e.target.dataset.vlabel)].label = e.target.value;
+    } else if (e.target.dataset.vprice !== undefined) {
+      const idx = Number(e.target.dataset.vprice);
+      const num = parseSpacedNumber(e.target.value);
+      draft.variants[idx].price = num;
+      e.target.value = num > 0 ? formatNumberSpaced(num) : '';
+    }
+    renderLiveProductPreview();
+  });
+
+  document.getElementById('pVariantsList')?.addEventListener('click', (e) => {
+    const del = e.target.closest('[data-vdel]');
+    if (!del) return;
+    draft.variants.splice(Number(del.dataset.vdel), 1);
+    renderVariantsRows();
+    renderLiveProductPreview();
+  });
+
+  document.getElementById('productStudioForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const chosenCat = cats.find((c) => c.slug === draft.categorySlug);
+    const cleanVariants = draft.variants.filter((v) => String(v.label || '').trim());
+    const cleanImages = draft.images.filter(Boolean);
+
+    const payload = {
+      title: draft.title.trim(),
+      categorySlug: draft.categorySlug,
+      categoryName: chosenCat ? chosenCat.name : '',
+      badge: String(draft.badge || '').trim(),
+      price: draft.price,
+      priceLabel: makeAutoProductPriceLabel(draft.price),
+      description: draft.description.trim(),
+      image: cleanImages[0] || '',
+      images: cleanImages,
+      cardStyle: 'photo',
+      themeColor: draft.themeColor || getRandomCardTheme(),
+      icon: chosenCat?.icon || draft.icon || 'camera',
+      catalogSheet: '',
+      isPdf: draft.categorySlug === 'pdf-format',
+      isCustomOnly: Boolean(document.getElementById('pCustomCheck')?.checked),
+      active: true,
+      variants: cleanVariants
+    };
+
+    try {
+      if (item?._id) {
+        await apiFetch(`/api/admin/products/${item._id}`, { method: 'PUT', body: JSON.stringify(payload) });
+      } else {
+        await apiFetch('/api/admin/products', { method: 'POST', body: JSON.stringify(payload) });
+      }
+      closeEditorModal(true);
+      showAdminToast('Товар сохранён');
+      await loadAdminData();
+    } catch (err) {
+      showAdminToast(err.message);
+    }
+  });
+}
+
+// ==================== 2. UNUSUAL VISUAL BANNER STUDIO WITH LIVE PREVIEW ====================
+function renderBannersTable() {
+  const modeNames = {
+    split: 'Текст + Фото',
+    poster_only: 'Фото-плакат',
+    full_photo: 'Фото-фон'
+  };
+  const grid = document.getElementById('bannersCardsGrid');
+  if (!grid) return;
+
+  const list = adminState.data.banners || [];
+  if (list.length === 0) {
+    grid.innerHTML = `<div class="admin-empty-state">Баннеров пока нет — нажмите «Новый баннер».</div>`;
+    return;
+  }
+
+  grid.innerHTML = list
+    .map(
+      (b) => `
+      <article class="admin-banner-card">
+        <div class="admin-banner-top" data-edit-banner="${esc(b._id)}" style="cursor:pointer;">
+          ${
+            b.image
+              ? `<img src="${esc(b.image)}" class="admin-banner-thumb" alt="" loading="lazy" />`
+              : `<div class="thumb-mini" style="width:64px;height:64px;"><i data-lucide="image"></i></div>`
+          }
+          <div class="admin-banner-info">
+            <strong>${esc(b.title || 'Фото-баннер')}</strong>
+            <div class="admin-banner-tags">
+              ${renderBannerTypeBadge(b.type)}
+              <span class="ui-badge muted">${modeNames[b.displayMode] || 'Текст + Фото'}</span>
+              ${
+                b.active !== false
+                  ? `<span class="ui-badge green">Виден</span>`
+                  : `<span class="ui-badge muted">Скрыт</span>`
+              }
+            </div>
+          </div>
+        </div>
+
+        <div class="admin-card-actions">
+          <button type="button" class="btn btn-outline admin-card-edit-btn" data-edit-banner="${esc(b._id)}">
+            <i data-lucide="pencil"></i> <span>Изменить</span>
+          </button>
+          <button type="button" class="btn btn-danger admin-card-del-btn" data-del-banner="${esc(b._id)}" title="Удалить баннер">
+            <i data-lucide="trash-2"></i> <span>Удалить</span>
+          </button>
+        </div>
+      </article>
+    `
+    )
+    .join('');
+
+  refreshAdminIcons();
+}
+
+function openBannerModal(item = null) {
+  const s = adminState.data.settings || {};
+  const tgUrl = `https://t.me/${(s.telegram || 'memoryprint_uz').replace(/^@/, '')}`;
+  const waUrl = `https://wa.me/${(s.whatsapp || '998930005338').replace(/[^\d]/g, '')}`;
+
+  const existingBadge = item ? String(item.badgeText ?? '').trim() : '';
+  const pctMatch = existingBadge.match(/(\d+)\s*%/);
+  const initDiscountPct = pctMatch ? Number(pctMatch[1]) : 15;
+  const isDiscountBadgeInit = /^скидка/i.test(existingBadge);
+
+  const draft = {
+    type: item?.type || 'discount',
+    displayMode: item?.displayMode || 'split',
+    title: item?.title || 'Скидка -15% на фотокниги и подарочные боксы!',
+    subtitle: item?.subtitle || 'Оформите заказ на этой неделе и получите праздничную упаковку с лентой в подарок.',
+    badgeKind: isDiscountBadgeInit ? 'Скидка' : existingBadge,
+    discountPct: initDiscountPct,
+    badgeText: existingBadge,
+    discountTag: '',
+    image: item?.image || '/catalog/photo_10_2026-11-28_20-20-26.jpg',
+    bgTheme: item?.bgTheme || getRandomBannerTheme(),
+    buttonText: item?.buttonText || 'Выбрать со скидкой',
+    buttonLink: item?.buttonLink || '#catalog'
+  };
+
+  const syncBannerBadgeText = () => {
+    if (draft.badgeKind === 'Скидка') {
+      const pct = Math.max(1, Math.min(99, Number(draft.discountPct) || 15));
+      draft.badgeText = `Скидка -${pct}%`;
+    } else {
+      draft.badgeText = draft.badgeKind || '';
+    }
+  };
+  syncBannerBadgeText();
+
+  const scenarioPresets = {
+    discount: {
+      buttonText: 'Выбрать со скидкой',
+      buttonLink: '#catalog',
+      sampleTitle: 'Скидка -15% на фотокниги и подарочные боксы!'
+    },
+    vacancy: {
+      buttonText: 'Откликнуться в Telegram',
+      buttonLink: tgUrl,
+      sampleTitle: 'Ищем аккуратного помощника / дизайнера в студию Memory Print!'
+    },
+    promo: {
+      buttonText: 'Собрать набор',
+      buttonLink: '#gift-builder',
+      sampleTitle: 'Именная открытка в подарок к каждому подарочному боксу!'
+    },
+    news: {
+      buttonText: 'Смотреть новинки',
+      buttonLink: '#catalog',
+      sampleTitle: 'Новинка: игральные карты и календари с вашими фотографиями!'
+    }
+  };
+
+  const bannerBadgesPreset = ['', 'Акция', 'Скидка', 'Подарок', 'Новинка', 'Вакансия'];
+  const discountQuickPcts = [10, 15, 20, 30, 50];
+
+  const html = `
+    <div class="studio-split">
+      <!-- ЗАКРЕПЛЁННОЕ СВЕРХУ ЖИВОЕ ПРЕВЬЮ БАННЕРА -->
+      <div class="studio-preview-pane">
+        <div class="preview-label-top">
+          <span><i data-lucide="eye"></i> Так баннер выглядит на сайте</span>
+          <span class="preview-live-hint">Живое превью</span>
+        </div>
+        <div id="liveBannerPreview"></div>
+      </div>
+
+      <form id="bannerStudioForm" style="display:grid; gap:12px;">
+        <!-- Компактный выбор темы в 1 строку -->
+        <div class="field">
+          <label>Тип баннера (автоматически настроит кнопку и переход)</label>
+          <div class="chips-row" id="bScenarioGrid">
+            <button type="button" class="quick-pick-chip ${draft.type === 'discount' ? 'active' : ''}" data-btype="discount">
+              <i data-lucide="percent"></i> Скидка / Акция
+            </button>
+            <button type="button" class="quick-pick-chip ${draft.type === 'promo' ? 'active' : ''}" data-btype="promo">
+              <i data-lucide="gift"></i> Подарок / Комбо
+            </button>
+            <button type="button" class="quick-pick-chip ${draft.type === 'news' ? 'active' : ''}" data-btype="news">
+              <i data-lucide="sparkles"></i> Новинка
+            </button>
+            <button type="button" class="quick-pick-chip ${draft.type === 'vacancy' ? 'active' : ''}" data-btype="vacancy">
+              <i data-lucide="briefcase"></i> Вакансия
+            </button>
+          </div>
+        </div>
+
+        <!-- Вид баннера -->
+        <div class="field">
+          <label>Формат отображения баннера</label>
+          <div class="mode-cards-3" id="bModeGrid" style="margin-bottom:0;">
+            <button type="button" class="mode-tile ${draft.displayMode === 'split' ? 'active' : ''}" data-bmode="split">
+              <i data-lucide="columns-2"></i>
+              <strong>Текст + Фото</strong>
+            </button>
+            <button type="button" class="mode-tile ${draft.displayMode === 'poster_only' ? 'active' : ''}" data-bmode="poster_only">
+              <i data-lucide="image"></i>
+              <strong>Готовый плакат</strong>
+            </button>
+            <button type="button" class="mode-tile ${draft.displayMode === 'full_photo' ? 'active' : ''}" data-bmode="full_photo">
+              <i data-lucide="panel-bottom"></i>
+              <strong>Фото-фон</strong>
+            </button>
+          </div>
+        </div>
+
+        <!-- Загрузка фото баннера -->
+        <div class="field">
+          <label>Картинка или готовый плакат баннера</label>
+          <div class="photo-drop-card" id="bDropZone" style="padding:10px 12px;">
+            <div style="display:flex;align-items:center;gap:10px;text-align:left;min-width:0;">
+              <img id="bThumbMini" src="${esc(draft.image)}" style="width:46px;height:46px;border-radius:11px;object-fit:cover;flex-shrink:0;" alt="" />
+              <div style="min-width:0;">
+                <strong style="font-size:12px;display:block;">Нажмите, чтобы загрузить своё фото</strong>
+                <span style="font-size:10.5px;color:var(--ink-500);">С телефона или ПК (JPG / PNG / WebP)</span>
+              </div>
+            </div>
+            <span class="btn btn-outline" style="padding:6px 10px;font-size:11px;pointer-events:none;">
+              <i data-lucide="upload"></i> Фото
+            </span>
+          </div>
+          <input type="file" id="bFileInput" accept="image/*" style="display:none;" />
+        </div>
+
+        <!-- Тексты баннера (скрываются, если выбран режим "Готовый плакат") -->
+        <div id="bTextFieldsWrap" style="display:grid; gap:10px;">
+          <div class="field">
+            <label>Заголовок баннера</label>
+            <textarea id="bTitleInp" class="auto-wrap-input" rows="2" placeholder="Заголовок акции или новости">${esc(draft.title)}</textarea>
+          </div>
+          <div class="field">
+            <label>Короткое описание (1–2 предложения)</label>
+            <textarea id="bSubInp" rows="2" style="min-height:60px;">${esc(draft.subtitle)}</textarea>
+          </div>
+
+          <div class="field">
+            <label>Бейдж сверху (по умолчанию — без бейджа)</label>
+            <div class="chips-row" id="bBadgeChipsRow">
+              ${bannerBadgesPreset
+                .map(
+                  (b) => `
+                  <button type="button" class="quick-pick-chip ${draft.badgeKind === b ? 'active' : ''}" data-bbadge="${esc(b)}">
+                    ${b === 'Скидка' ? `Скидка -${draft.discountPct}%` : b ? esc(b) : 'Без бейджа'}
+                  </button>`
+                )
+                .join('')}
+            </div>
+
+            <!-- Редактируемый процент скидки, когда выбран бейдж «Скидка» -->
+            <div id="bDiscountEditorBox" class="discount-pct-editor" style="display:${draft.badgeKind === 'Скидка' ? 'flex' : 'none'};">
+              <span class="discount-pct-label">Размер скидки:</span>
+              <div class="chips-row" id="bDiscountQuickPcts">
+                ${discountQuickPcts
+                  .map(
+                    (p) =>
+                      `<button type="button" class="quick-pick-chip ${Number(draft.discountPct) === p ? 'active' : ''}" data-dpct="${p}">-${p}%</button>`
+                  )
+                  .join('')}
+              </div>
+              <div class="price-input-with-suffix discount-custom-inp">
+                <input type="number" id="bCustomPctInp" min="1" max="99" value="${draft.discountPct}" />
+                <span class="input-unit-suffix">%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Куда ведёт клик (ссылка определяется автоматически, без ручного ввода URL!) -->
+        <div class="field">
+          <label>Куда перейдёт клиент при нажатии? (ссылка подставится сама)</label>
+          <div class="chips-row" id="bLinkTargets" style="margin-bottom:6px;">
+            <button type="button" class="quick-pick-chip ${draft.buttonLink === '#catalog' ? 'active' : ''}" data-blink="#catalog" data-blabel="Перейти в каталог">
+              В каталог
+            </button>
+            <button type="button" class="quick-pick-chip ${draft.buttonLink === tgUrl ? 'active' : ''}" data-blink="${esc(tgUrl)}" data-blabel="Написать в Telegram">
+              В Telegram
+            </button>
+            <button type="button" class="quick-pick-chip ${draft.buttonLink === waUrl ? 'active' : ''}" data-blink="${esc(waUrl)}" data-blabel="Написать в WhatsApp">
+              В WhatsApp
+            </button>
+            <button type="button" class="quick-pick-chip ${draft.buttonLink === '#gift-builder' ? 'active' : ''}" data-blink="#gift-builder" data-blabel="Собрать бокс">
+              Конструктор бокса
+            </button>
+          </div>
+          <div class="field">
+            <label>Текст на кнопке баннера</label>
+            <input type="text" id="bBtnTextInp" value="${esc(draft.buttonText)}" placeholder="Подробнее" />
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-rose" style="padding:13px; font-size:13.5px;">
+          <i data-lucide="check-circle-2"></i> ${item ? 'Сохранить баннер' : 'Опубликовать баннер'}
+        </button>
+      </form>
+    </div>
+  `;
+
+  showEditorModal(item ? 'Редактирование баннера' : 'Новый баннер', html);
+
+  const updateDiscountChipLabel = () => {
+    const discChip = document.querySelector('[data-bbadge="Скидка"]');
+    if (discChip) {
+      discChip.textContent = `Скидка -${draft.discountPct}%`;
+    }
+  };
+
+  const renderLiveBanner = () => {
+    syncBannerBadgeText();
+    const isPosterOnly = draft.displayMode === 'poster_only';
+    const textWrap = document.getElementById('bTextFieldsWrap');
+    if (textWrap) textWrap.style.display = isPosterOnly ? 'none' : 'grid';
+
+    const discBox = document.getElementById('bDiscountEditorBox');
+    if (discBox) discBox.style.display = draft.badgeKind === 'Скидка' ? 'flex' : 'none';
+
+    const box = document.getElementById('liveBannerPreview');
+    if (!box) return;
+
+    if (isPosterOnly) {
+      box.innerHTML = `
+        <div class="live-banner-box" style="position:relative;height:165px;border:none;padding:0;overflow:hidden;background:transparent;">
+          <img src="${esc(draft.image)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" />
+          ${
+            draft.buttonText
+              ? `<span class="btn btn-rose" style="position:absolute;right:10px;bottom:10px;z-index:2;padding:5px 11px;font-size:10.5px;pointer-events:none;">
+                  ${esc(draft.buttonText)}
+                </span>`
+              : ''
+          }
+        </div>
+      `;
+      return;
+    }
+
+    const badgeHtml = draft.badgeText
+      ? `<div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <span style="background:rgba(255,255,255,0.94);color:var(--rose-600);padding:2px 8px;border-radius:999px;font-size:9px;font-weight:800;text-transform:uppercase;">
+            ${esc(draft.badgeText)}
+          </span>
+        </div>`
+      : '';
+
+    if (draft.displayMode === 'full_photo') {
+      box.innerHTML = `
+        <div class="live-banner-box" style="position:relative;height:165px;background:#220a15;overflow:hidden;">
+          <img src="${esc(draft.image)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;" />
+          <div style="position:relative;z-index:1;height:100%;background:linear-gradient(90deg,rgba(26,7,16,0.92) 0%,rgba(26,7,16,0.78) 58%,rgba(26,7,16,0.32) 100%);padding:12px 14px;color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:5px;">
+            ${badgeHtml}
+            <strong style="font-family:'Montserrat',sans-serif;font-size:13px;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${esc(draft.title)}</strong>
+            <span style="font-size:10.5px;opacity:0.9;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${esc(draft.subtitle)}</span>
+            <span class="btn btn-rose" style="padding:5px 10px;font-size:10px;pointer-events:none;margin-top:2px;">${esc(
+              draft.buttonText || 'Подробнее'
+            )}</span>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    box.innerHTML = `
+      <div class="live-banner-box theme-${esc(draft.bgTheme)}" style="padding:12px;height:165px;display:grid;grid-template-columns:1.15fr 0.85fr;gap:10px;align-items:center;">
+        <div style="display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0;">
+          ${badgeHtml}
+          <strong style="font-family:'Montserrat',sans-serif;font-size:12.5px;font-weight:900;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">
+            ${esc(draft.title || 'Заголовок баннера')}
+          </strong>
+          <p style="font-size:10.5px;color:var(--ink-700);margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">
+            ${esc(draft.subtitle)}
+          </p>
+          <span class="btn btn-rose" style="padding:5px 10px;font-size:10px;pointer-events:none;border-radius:9px;">
+            ${esc(draft.buttonText || 'Подробнее')}
+          </span>
+        </div>
+        <div style="background:#fff;padding:4px;border-radius:12px;height:138px;box-shadow:0 6px 14px rgba(48,12,27,0.1);position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;">
+          <img src="${esc(draft.image)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(14px);opacity:0.5;transform:scale(1.15);" />
+          <img src="${esc(draft.image)}" alt="" style="position:relative;z-index:1;max-width:100%;max-height:100%;object-fit:contain;border-radius:8px;" />
+        </div>
+      </div>
+    `;
+  };
+
+  renderLiveBanner();
+
+  document.getElementById('bScenarioGrid')?.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-btype]');
+    if (!card) return;
+    const t = card.dataset.btype;
+    draft.type = t;
+    draft.bgTheme = getRandomBannerTheme();
+    document.querySelectorAll('[data-btype]').forEach((c) => c.classList.toggle('active', c === card));
+    const preset = scenarioPresets[t];
+    if (preset) {
+      draft.buttonLink = preset.buttonLink;
+      document.querySelectorAll('[data-blink]').forEach((c) => c.classList.toggle('active', c.dataset.blink === draft.buttonLink));
+      if (!item) {
+        draft.buttonText = preset.buttonText;
+        draft.title = preset.sampleTitle;
+        document.getElementById('bTitleInp').value = draft.title;
+        document.getElementById('bBtnTextInp').value = draft.buttonText;
+      }
+    }
+    renderLiveBanner();
+  });
+
+  document.getElementById('bBadgeChipsRow')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-bbadge]');
+    if (!chip) return;
+    const val = chip.dataset.bbadge || '';
+    draft.badgeKind = draft.badgeKind === val && val !== '' ? '' : val;
+    document.querySelectorAll('[data-bbadge]').forEach((b) => b.classList.toggle('active', b.dataset.bbadge === draft.badgeKind));
+    renderLiveBanner();
+  });
+
+  document.getElementById('bDiscountQuickPcts')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-dpct]');
+    if (!btn) return;
+    draft.discountPct = Number(btn.dataset.dpct) || 15;
+    const inp = document.getElementById('bCustomPctInp');
+    if (inp) inp.value = draft.discountPct;
+    document.querySelectorAll('[data-dpct]').forEach((b) => b.classList.toggle('active', b === btn));
+    updateDiscountChipLabel();
+    renderLiveBanner();
+  });
+
+  document.getElementById('bCustomPctInp')?.addEventListener('input', (e) => {
+    const val = Math.max(1, Math.min(99, Number(e.target.value) || 1));
+    draft.discountPct = val;
+    document.querySelectorAll('[data-dpct]').forEach((b) => b.classList.toggle('active', Number(b.dataset.dpct) === val));
+    updateDiscountChipLabel();
+    renderLiveBanner();
+  });
+
+  document.getElementById('bModeGrid')?.addEventListener('click', (e) => {
+    const m = e.target.closest('[data-bmode]');
+    if (!m) return;
+    draft.displayMode = m.dataset.bmode;
+    document.querySelectorAll('[data-bmode]').forEach((x) => x.classList.toggle('active', x === m));
+    renderLiveBanner();
+  });
+
+  const bFile = document.getElementById('bFileInput');
+  document.getElementById('bDropZone')?.addEventListener('click', () => bFile?.click());
+  bFile?.addEventListener('change', () => {
+    uploadPhotoFile(bFile, (url) => {
+      draft.image = url;
+      document.getElementById('bThumbMini').src = url;
+      renderLiveBanner();
+    });
+  });
+
+  ['bTitleInp:title', 'bSubInp:subtitle', 'bBtnTextInp:buttonText'].forEach(
+    (pair) => {
+      const [id, key] = pair.split(':');
+      document.getElementById(id)?.addEventListener('input', (e) => {
+        draft[key] = e.target.value;
+        renderLiveBanner();
+      });
+    }
+  );
+
+  document.getElementById('bLinkTargets')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-blink]');
+    if (!chip) return;
+    draft.buttonLink = chip.dataset.blink;
+    draft.buttonText = chip.dataset.blabel || draft.buttonText;
+    document.getElementById('bBtnTextInp').value = draft.buttonText;
+    document.querySelectorAll('[data-blink]').forEach((c) => c.classList.toggle('active', c === chip));
+    renderLiveBanner();
+  });
+
+  document.getElementById('bannerStudioForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    syncBannerBadgeText();
+    const payload = {
+      type: draft.type,
+      displayMode: draft.displayMode,
+      title: draft.title.trim(),
+      subtitle: draft.subtitle.trim(),
+      badgeText: draft.badgeText,
+      discountTag: '',
+      image: draft.image,
+      bgTheme: draft.bgTheme || getRandomBannerTheme(),
+      buttonText: draft.buttonText.trim() || 'Подробнее',
+      buttonLink: draft.buttonLink || '#catalog',
+      active: true
+    };
+    try {
+      if (item?._id) {
+        await apiFetch(`/api/admin/banners/${item._id}`, { method: 'PUT', body: JSON.stringify(payload) });
+      } else {
+        await apiFetch('/api/admin/banners', { method: 'POST', body: JSON.stringify(payload) });
+      }
+      closeEditorModal(true);
+      showAdminToast('Баннер сохранён');
+      await loadAdminData();
+    } catch (err) {
+      showAdminToast(err.message);
+    }
+  });
+}
+
+// ==================== 3. ZERO-SLUG CATEGORY CREATOR (COMPACT LIST VIEW) ====================
+function renderCategoriesTable() {
+  const grid = document.getElementById('categoriesCardsGrid');
+  if (!grid) return;
+  const prods = adminState.data.products || [];
+  const cats = adminState.data.categories || [];
+
+  if (cats.length === 0) {
+    grid.innerHTML = `<div class="admin-empty-state">Категорий пока нет — нажмите «Новый раздел».</div>`;
+    refreshAdminIcons();
+    return;
+  }
+
+  grid.innerHTML = cats
+    .map((c, idx) => {
+      const count = prods.filter((p) => p.categorySlug === c.slug).length;
+      const isActive = c.active !== false;
+      return `
+        <div class="admin-cat-row-item">
+          <div class="admin-cat-row-left" data-edit-cat="${esc(c._id)}" title="Нажмите для редактирования">
+            <span class="admin-cat-row-num">${idx + 1}</span>
+            <div class="thumb-mini admin-cat-row-icon"><i data-lucide="${esc(c.icon || 'sparkles')}"></i></div>
+            <div class="admin-cat-row-text">
+              <strong>${esc(c.name)}</strong>
+              <span>${count} товаров · ${isActive ? 'Показывается в каталоге' : 'Скрыт'}</span>
+            </div>
+          </div>
+
+          <div class="admin-cat-row-actions">
+            <button type="button" class="btn btn-outline admin-cat-row-edit" data-edit-cat="${esc(c._id)}">
+              <i data-lucide="pencil"></i> <span>Изменить</span>
+            </button>
+            <button type="button" class="btn btn-danger admin-cat-row-del" data-del-cat="${esc(c._id)}" title="Удалить раздел">
+              <i data-lucide="trash-2"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  refreshAdminIcons();
+}
+
+function openCategoryModal(item = null) {
+  const draft = {
+    name: item?.name || '',
+    description: item?.description || '',
+    icon: item?.icon || 'sparkles',
+    themeColor: item?.themeColor || getRandomCardTheme(),
+    active: item?.active !== false
+  };
+
+  const html = `
+    <div class="studio-split">
+      <div class="studio-preview-pane">
+        <div class="preview-label-top">
+          <span><i data-lucide="eye"></i> Предпросмотр строки раздела</span>
+          <span class="preview-live-hint">Живое превью</span>
+        </div>
+        <div id="liveCategoryPreview"></div>
+      </div>
+
+      <form id="catStudioForm" style="display:grid; gap:13px;">
+        <div class="field">
+          <label>Название раздела *</label>
+          <textarea id="cNameInp" class="auto-wrap-input" rows="2" required placeholder="Например: Кружки и футболки с фото">${esc(draft.name)}</textarea>
+        </div>
+
+        <div class="field">
+          <label>Короткое описание (необязательно)</label>
+          <textarea id="cDescInp" rows="2" placeholder="Что входит в этот раздел...">${esc(draft.description)}</textarea>
+        </div>
+
+        <div class="field">
+          <label>Иконка раздела в меню</label>
+          <div class="icon-picker-grid" id="cIconGrid">
+            ${STUDIO_ICONS.map(
+              (ic) => `
+              <button type="button" class="icon-pick-btn ${draft.icon === ic ? 'active' : ''}" data-cicon="${ic}">
+                <i data-lucide="${ic}"></i>
+              </button>`
+            ).join('')}
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-rose" style="padding:13px;">
+          <i data-lucide="check-circle-2"></i> ${item ? 'Сохранить раздел' : 'Создать раздел'}
+        </button>
+      </form>
+    </div>
+  `;
+
+  showEditorModal(item ? 'Редактирование раздела' : 'Новый раздел каталога', html);
+
+  const renderLiveCat = () => {
+    const box = document.getElementById('liveCategoryPreview');
+    if (!box) return;
+    const title = draft.name || 'Название раздела';
+    box.innerHTML = `
+      <div class="admin-cat-row-item" style="background:#fff; margin:0;">
+        <div class="admin-cat-row-left" style="cursor:default;">
+          <div class="thumb-mini admin-cat-row-icon"><i data-lucide="${esc(draft.icon)}"></i></div>
+          <div class="admin-cat-row-text">
+            <strong>${esc(title)}</strong>
+            <span>${esc(draft.description || 'Раздел каталога на сайте')}</span>
+          </div>
+        </div>
+        <span class="ui-badge rose">В каталоге</span>
+      </div>
+    `;
+    refreshAdminIcons();
+  };
+
+  renderLiveCat();
+
+  document.getElementById('cNameInp')?.addEventListener('input', (e) => {
+    draft.name = e.target.value;
+    renderLiveCat();
+  });
+  document.getElementById('cDescInp')?.addEventListener('input', (e) => {
+    draft.description = e.target.value;
+    renderLiveCat();
+  });
+  document.getElementById('cIconGrid')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cicon]');
+    if (!b) return;
+    draft.icon = b.dataset.cicon;
+    document.querySelectorAll('[data-cicon]').forEach((x) => x.classList.toggle('active', x === b));
+    renderLiveCat();
+  });
+
+  document.getElementById('catStudioForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const payload = {
+      name: draft.name.trim(),
+      description: draft.description.trim(),
+      icon: draft.icon,
+      themeColor: draft.themeColor || getRandomCardTheme(),
+      active: true
+    };
+    try {
+      if (item?._id) {
+        await apiFetch(`/api/admin/categories/${item._id}`, { method: 'PUT', body: JSON.stringify(payload) });
+      } else {
+        await apiFetch('/api/admin/categories', { method: 'POST', body: JSON.stringify(payload) });
+      }
+      closeEditorModal(true);
+      showAdminToast('Раздел сохранён');
+      await loadAdminData();
+    } catch (err) {
+      showAdminToast(err.message);
+    }
+  });
+}
+
+// ==================== 4. VISUAL PRICE LIST EDITOR WITH LIVE PREVIEW ====================
+function renderPricesList() {
+  const wrap = document.getElementById('pricesAdminList');
+  if (!wrap) return;
+  const groups = adminState.data.priceGroups || [];
+
+  if (groups.length === 0) {
+    wrap.innerHTML = `<div class="admin-empty-state">Разделов прайс-листа пока нет — нажмите «Раздел прайса».</div>`;
+    refreshAdminIcons();
+    return;
+  }
+
+  wrap.innerHTML = groups
+    .map((g, idx) => {
+      const items = g.items || [];
+      const minPrice = items
+        .map((it) => Number(it.basePrice) || 0)
+        .filter((n) => n > 0)
+        .sort((a, b) => a - b)[0];
+      const priceHint = minPrice ? ` · от ${formatNumberSpaced(minPrice)} сум` : '';
+      return `
+      <div class="admin-cat-row-item admin-price-row-item">
+        <div class="admin-cat-row-left" data-edit-price="${esc(g._id)}" title="Нажмите для редактирования">
+          <span class="admin-cat-row-num">${idx + 1}</span>
+          <div class="thumb-mini admin-cat-row-icon"><i data-lucide="${esc(g.icon || 'tag')}"></i></div>
+          <div class="admin-cat-row-text">
+            <strong>${esc(g.categoryTitle)}</strong>
+            <span>${items.length} услуг${priceHint}</span>
+          </div>
+        </div>
+        <div class="admin-cat-row-actions">
+          <button type="button" class="btn btn-outline admin-cat-row-edit" data-edit-price="${esc(g._id)}">
+            <i data-lucide="pencil"></i> <span>Изменить</span>
+          </button>
+          <button type="button" class="btn btn-danger admin-cat-row-del" data-del-price="${esc(g._id)}" title="Удалить раздел">
+            <i data-lucide="trash-2"></i>
+          </button>
+        </div>
+      </div>
+    `;
+    })
+    .join('');
+
+  refreshAdminIcons();
+}
+
+function openPriceModal(item = null) {
+  const parseNumericPrice = (str) => {
+    const m = String(str || '').replace(/\s+/g, '').match(/\d+/);
+    return m ? Number(m[0]) : 0;
+  };
+
+  const draft = {
+    categoryTitle: item?.categoryTitle || '',
+    note: item?.note || '',
+    icon: item?.icon || 'tag',
+    items:
+      Array.isArray(item?.items) && item.items.length > 0
+        ? item.items.map((r) => {
+            const num = Number(r.basePrice) || parseNumericPrice(r.priceLabel);
+            return {
+              name: r.name || '',
+              details: r.details || '',
+              basePrice: num
+            };
+          })
+        : [{ name: '', details: '', basePrice: 1000 }]
+  };
+
+  const html = `
+    <form id="priceStudioForm" style="display:grid; gap:12px;">
+      <div class="form-grid-admin">
+        <div class="field">
+          <label>Заголовок раздела прайса *</label>
+          <textarea id="prTitleInp" class="auto-wrap-input" rows="1" required placeholder="Например: Визитки, флаеры и полиграфия">${esc(draft.categoryTitle)}</textarea>
+        </div>
+        <div class="field">
+          <label>Короткая подпись (необязательно)</label>
+          <textarea id="prNoteInp" class="auto-wrap-input" rows="1" placeholder="Плотная бумага 300 г/м², яркая печать">${esc(draft.note)}</textarea>
+        </div>
+      </div>
+
+      <div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+          <label style="font-size:12px;font-weight:800;color:var(--ink-700);">
+            Услуги и цены (вводите число — «сум/шт» подставится само):
+          </label>
+          <span id="prCountBadge" style="font-size:11px;font-weight:800;color:var(--rose-600);white-space:nowrap;"></span>
+        </div>
+        <div class="pr-edit-cols-head" aria-hidden="true">
+          <span>#</span>
+          <span>Название услуги</span>
+          <span>Детали / формат</span>
+          <span>Цена</span>
+          <span></span>
+        </div>
+        <div class="dyn-rows-list pr-edit-list" id="prRowsWrap"></div>
+        <button type="button" class="btn btn-outline" id="prAddRowBtn" style="width:100%;padding:10px;">
+          <i data-lucide="plus"></i> Добавить строку услуги
+        </button>
+      </div>
+
+      <button type="submit" class="btn btn-rose" style="padding:13px;font-size:13.5px;">
+        <i data-lucide="check-circle-2"></i> Сохранить раздел прайса
+      </button>
+    </form>
+  `;
+
+  showEditorModal(item ? 'Редактор прайс-листа' : 'Новый раздел прайс-листа', html);
+
+  const renderRows = () => {
+    const wrap = document.getElementById('prRowsWrap');
+    const countBadge = document.getElementById('prCountBadge');
+    if (countBadge) countBadge.textContent = `${draft.items.length} услуг`;
+    if (!wrap) return;
+    wrap.innerHTML = draft.items
+      .map(
+        (r, i) => `
+        <div class="pr-edit-row">
+          <div class="pr-edit-row-top">
+            <span class="pr-edit-idx">Услуга #${i + 1}</span>
+            <button type="button" class="btn btn-danger pr-edit-del-mob" data-prdel="${i}" title="Удалить строку">
+              <i data-lucide="trash-2"></i>
+            </button>
+          </div>
+          <span class="pr-edit-num-pc">${i + 1}</span>
+          <label class="pr-edit-field">
+            <span class="pr-edit-lbl">Название</span>
+            <textarea class="auto-wrap-input" rows="1" placeholder="Например: Визитки односторонние" data-prname="${i}">${esc(r.name)}</textarea>
+          </label>
+          <label class="pr-edit-field">
+            <span class="pr-edit-lbl">Детали</span>
+            <textarea class="auto-wrap-input" rows="1" placeholder="Материал, формат, размер..." data-prdet="${i}">${esc(r.details || '')}</textarea>
+          </label>
+          <label class="pr-edit-field">
+            <span class="pr-edit-lbl">Цена</span>
+            <div class="price-input-with-suffix">
+              <input
+                type="text"
+                inputmode="numeric"
+                placeholder="1 000"
+                value="${esc(formatNumberSpaced(r.basePrice || ''))}"
+                data-prprice="${i}"
+              />
+              <span class="input-unit-suffix">сум/шт</span>
+            </div>
+          </label>
+          <button type="button" class="btn btn-danger dyn-del-btn pr-edit-del-pc" data-prdel="${i}" title="Удалить строку">
+            <i data-lucide="trash-2"></i>
+          </button>
+        </div>`
+      )
+      .join('');
+    refreshAdminIcons();
+    autoSizeWrapInputs(wrap);
+  };
+
+  renderRows();
+
+  document.getElementById('prTitleInp')?.addEventListener('input', (e) => {
+    draft.categoryTitle = e.target.value;
+  });
+  document.getElementById('prNoteInp')?.addEventListener('input', (e) => {
+    draft.note = e.target.value;
+  });
+
+  document.getElementById('prAddRowBtn')?.addEventListener('click', () => {
+    draft.items.push({ name: '', details: '', basePrice: 1000 });
+    renderRows();
+  });
+
+  document.getElementById('prRowsWrap')?.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.dataset.prname !== undefined) draft.items[Number(t.dataset.prname)].name = t.value;
+    if (t.dataset.prdet !== undefined) draft.items[Number(t.dataset.prdet)].details = t.value;
+    if (t.dataset.prprice !== undefined) {
+      const idx = Number(t.dataset.prprice);
+      const num = parseSpacedNumber(t.value);
+      draft.items[idx].basePrice = num;
+      t.value = num > 0 ? formatNumberSpaced(num) : '';
+    }
+  });
+
+  document.getElementById('prRowsWrap')?.addEventListener('click', (e) => {
+    const del = e.target.closest('[data-prdel]');
+    if (!del) return;
+    draft.items.splice(Number(del.dataset.prdel), 1);
+    renderRows();
+  });
+
+  document.getElementById('priceStudioForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const cleanItems = draft.items
+      .filter((r) => String(r.name || '').trim())
+      .map((r) => {
+        const num = Number(r.basePrice) || 0;
+        return {
+          name: r.name.trim(),
+          details: (r.details || '').trim(),
+          priceLabel: num > 0 ? `${num.toLocaleString('ru-RU')} сум/шт` : 'по запросу',
+          basePrice: num
+        };
+      });
+
+    const payload = {
+      categoryTitle: draft.categoryTitle.trim(),
+      note: draft.note.trim(),
+      icon: draft.icon,
+      catalogImage: item?.catalogImage || '',
+      order: item?.order || 1,
+      items: cleanItems
+    };
+
+    try {
+      if (item?._id) {
+        await apiFetch(`/api/admin/prices/${item._id}`, { method: 'PUT', body: JSON.stringify(payload) });
+      } else {
+        await apiFetch('/api/admin/prices', { method: 'POST', body: JSON.stringify(payload) });
+      }
+      closeEditorModal(true);
+      showAdminToast('Прайс-лист сохранён');
+      await loadAdminData();
+    } catch (err) {
+      showAdminToast(err.message);
+    }
+  });
+}
+
+// ==================== 5. ORDERS (COMPACT CARDS + CUSTOM DESIGN DISTINCTION + SORTING) ====================
+function renderOrdersTable() {
+  const grid = document.getElementById('ordersCardsGrid');
+  const chipsEl = document.getElementById('ordersFilterChips');
+  if (!grid) return;
+  const allOrders = adminState.data.orders || [];
+  const oq = (adminState.orderQuery || '').trim().toLowerCase();
+
+  const isActiveOrder = (o) => o.status !== 'completed' && o.status !== 'cancelled';
+  const activeOrders = allOrders.filter(isActiveOrder);
+  const customCount = activeOrders.filter((o) => Boolean(o.isCustomDesign)).length;
+  const regularCount = activeOrders.length - customCount;
+  const newCount = allOrders.filter((o) => o.status === 'new').length;
+  const completedCount = allOrders.filter((o) => o.status === 'completed').length;
+
+  const filters = [
+    { id: 'all', label: 'Все', count: allOrders.length },
+    { id: 'active', label: 'Активные', count: activeOrders.length },
+    { id: 'custom', label: 'Свой дизайн', count: customCount, cls: 'is-custom-chip' },
+    { id: 'regular', label: 'Обычные', count: regularCount },
+    { id: 'new', label: 'Новые', count: newCount },
+    { id: 'completed', label: 'Выполненные', count: completedCount }
+  ];
+
+  if (chipsEl) {
+    chipsEl.innerHTML = filters
+      .map(
+        (f) => `
+        <button type="button" class="order-filter-chip ${f.cls || ''} ${adminState.orderFilter === f.id ? 'active' : ''}" data-order-filter="${f.id}">
+          <span>${f.label}</span>
+          <em>${f.count}</em>
+        </button>`
+      )
+      .join('');
+  }
+
+  const filterMenuEl = document.getElementById('adminOrderFilterMenu');
+  const filterLblEl = document.getElementById('adminOrderFilterLabel');
+  if (filterMenuEl) {
+    const activeF = filters.find((f) => f.id === adminState.orderFilter) || filters[0];
+    if (filterLblEl) filterLblEl.textContent = `${activeF.label} (${activeF.count})`;
+    filterMenuEl.innerHTML = filters
+      .map(
+        (f) => `
+        <button type="button" class="mp-select-opt ${adminState.orderFilter === f.id ? 'active' : ''}" data-order-filter="${f.id}">
+          <span>${f.label}</span>
+          <span class="mp-select-opt-right">
+            <em class="mp-opt-cnt">${f.count}</em>
+            <i data-lucide="check"></i>
+          </span>
+        </button>`
+      )
+      .join('');
+  }
+
+  let orders = allOrders.filter((o) => {
+    if (oq) {
+      // При поиске ищем среди ВСЕХ заявок, включая уже выполненные!
+      const hay = [
+        o.orderNumber,
+        o.customerName,
+        o.phone,
+        o.telegram,
+        o.city,
+        o.customDetails,
+        ...(o.items || []).map((i) => i.title)
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(oq);
+    }
+    if (adminState.orderFilter === 'active') return isActiveOrder(o);
+    if (adminState.orderFilter === 'completed') return o.status === 'completed';
+    if (adminState.orderFilter === 'custom') return isActiveOrder(o) && Boolean(o.isCustomDesign);
+    if (adminState.orderFilter === 'regular') return isActiveOrder(o) && !o.isCustomDesign;
+    if (adminState.orderFilter === 'new') return o.status === 'new';
+    return true;
+  });
+
+  const ts = (o) => (o.createdAt ? new Date(o.createdAt).getTime() : 0);
+  if (adminState.orderSort === 'oldest') {
+    orders = [...orders].sort((a, b) => ts(a) - ts(b));
+  } else if (adminState.orderSort === 'custom_first') {
+    orders = [...orders].sort((a, b) => Number(Boolean(b.isCustomDesign)) - Number(Boolean(a.isCustomDesign)) || ts(b) - ts(a));
+  } else if (adminState.orderSort === 'amount_desc') {
+    orders = [...orders].sort((a, b) => (Number(b.totalAmount) || 0) - (Number(a.totalAmount) || 0));
+  } else if (adminState.orderSort === 'amount_asc') {
+    orders = [...orders].sort((a, b) => (Number(a.totalAmount) || 0) - (Number(b.totalAmount) || 0));
+  } else {
+    orders = [...orders].sort((a, b) => ts(b) - ts(a));
+  }
+
+  const pagerEl = document.getElementById('ordersPager');
+
+  if (orders.length === 0) {
+    const msg =
+      allOrders.length === 0
+        ? 'Новых заявок пока нет — они появятся здесь сразу после оформления на сайте.'
+        : 'По выбранному фильтру заявок нет.';
+    grid.innerHTML = `<div class="admin-empty-state">${msg}</div>`;
+    if (pagerEl) pagerEl.innerHTML = '';
+    refreshAdminIcons();
+    return;
+  }
+
+  const PAGE_SIZE = 10;
+  const totalPages = Math.max(1, Math.ceil(orders.length / PAGE_SIZE));
+  if (adminState.orderPage >= totalPages) adminState.orderPage = totalPages - 1;
+  if (adminState.orderPage < 0) adminState.orderPage = 0;
+  const pageOrders = orders.slice(adminState.orderPage * PAGE_SIZE, (adminState.orderPage + 1) * PAGE_SIZE);
+
+  const ORDER_STATUSES = [
+    { id: 'new', label: 'Новый', icon: 'sparkles' },
+    { id: 'processing', label: 'В работе', icon: 'clock' },
+    { id: 'shipped', label: 'Отправлен', icon: 'truck' },
+    { id: 'completed', label: 'Выполнен', icon: 'check-circle-2' },
+    { id: 'cancelled', label: 'Отменён', icon: 'x-circle' }
+  ];
+
+  grid.innerHTML = pageOrders
+    .map((o) => {
+      const isCustom = Boolean(o.isCustomDesign);
+      const st = o.status || 'new';
+      const stObj = ORDER_STATUSES.find((s) => s.id === st) || ORDER_STATUSES[0];
+      const dateStr = o.createdAt
+        ? new Date(o.createdAt).toLocaleString('ru-RU', {
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit'
+          })
+        : '';
+      const cleanDigits = String(o.phone || '').replace(/[^\d]/g, '');
+      const waHref = cleanDigits ? `https://wa.me/${cleanDigits}` : '#';
+      const tgHandle = String(o.telegram || '').trim().replace(/^@/, '');
+      const tgHref = tgHandle ? `https://t.me/${tgHandle}` : '';
+      const itemsList = Array.isArray(o.items) ? o.items : [];
+      const itemsSummary = itemsList.length
+        ? itemsList
+            .map((i) => `${esc(i.title)}${i.variant ? ` (${esc(i.variant)})` : ''} × ${i.qty}`)
+            .join(' · ')
+        : 'Индивидуальный запрос';
+
+      return `
+        <article class="ord-row ${isCustom ? 'is-custom' : ''} is-st-${esc(st)}">
+          <div class="ord-col-id">
+            <div class="ord-num-line">
+              <strong class="ord-num">${esc(o.orderNumber)}</strong>
+              ${
+                isCustom
+                  ? `<span class="ord-tag custom"><i data-lucide="sparkles"></i> Свой дизайн</span>`
+                  : `<span class="ord-tag regular">Обычный</span>`
+              }
+            </div>
+            <span class="ord-date">${esc(dateStr)}</span>
+          </div>
+
+          <div class="ord-col-client">
+            <div class="ord-client-top">
+              <strong class="ord-client-name">${esc(o.customerName)}</strong>
+              <span class="ord-client-meta">${esc(o.city || 'г. Бухара')}</span>
+            </div>
+            <div class="ord-contact-links">
+              <a href="${waHref}" target="_blank" class="ord-link wa">
+                <i data-lucide="phone-call"></i> ${esc(o.phone)}
+              </a>
+              ${
+                tgHref
+                  ? `<a href="${tgHref}" target="_blank" class="ord-link tg">
+                      <i data-lucide="send"></i> @${esc(tgHandle)}
+                    </a>`
+                  : ''
+              }
+            </div>
+          </div>
+
+          <div class="ord-col-items">
+            <div class="ord-items-text">${itemsSummary}</div>
+            ${
+              o.customDetails
+                ? `<div class="ord-note-pill"><i data-lucide="message-square"></i> ${esc(o.customDetails)}</div>`
+                : ''
+            }
+          </div>
+
+          <div class="ord-col-sum">
+            <strong class="ord-sum ${isCustom ? 'is-custom' : ''}">${fmtSum(o.totalAmount)}</strong>
+          </div>
+
+          <div class="ord-col-actions">
+            <div class="mp-select ord-status-drop" data-order-status-wrap="${esc(o._id)}">
+              <button type="button" class="mp-select-trigger ord-st-trigger st-${esc(st)}" data-order-status-btn="${esc(o._id)}" aria-expanded="false">
+                <span class="mp-select-left">
+                  <i data-lucide="${stObj.icon}"></i>
+                  <span>${stObj.label}</span>
+                </span>
+                <i data-lucide="chevron-down" class="mp-select-chev"></i>
+              </button>
+              <div class="mp-select-menu ord-st-menu">
+                ${ORDER_STATUSES.map(
+                  (s) => `
+                  <button type="button" class="mp-select-opt ord-st-opt st-${s.id} ${st === s.id ? 'active' : ''}" data-set-order-status="${esc(o._id)}" data-status-val="${s.id}">
+                    <span class="ord-st-opt-l"><i data-lucide="${s.icon}"></i> ${s.label}</span>
+                    <i data-lucide="check"></i>
+                  </button>`
+                ).join('')}
+              </div>
+            </div>
+            ${
+              st !== 'completed'
+                ? `<button type="button" class="ord-icon-btn done" data-complete-order="${esc(o._id)}" title="Отметить выполненным">
+                    <i data-lucide="check"></i>
+                  </button>`
+                : ''
+            }
+            <button type="button" class="ord-icon-btn del" data-del-order="${esc(o._id)}" title="Удалить заявку">
+              <i data-lucide="trash-2"></i>
+            </button>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+
+  if (pagerEl) {
+    if (totalPages > 1) {
+      pagerEl.innerHTML = `
+        <button type="button" class="btn btn-outline ord-page-btn" data-order-page="${adminState.orderPage - 1}" ${adminState.orderPage <= 0 ? 'disabled' : ''}>
+          <i data-lucide="chevron-left"></i> Назад
+        </button>
+        <span class="ord-page-info">Стр. <strong>${adminState.orderPage + 1}</strong> из ${totalPages} · всего ${orders.length}</span>
+        <button type="button" class="btn btn-outline ord-page-btn" data-order-page="${adminState.orderPage + 1}" ${adminState.orderPage >= totalPages - 1 ? 'disabled' : ''}>
+          Вперёд <i data-lucide="chevron-right"></i>
+        </button>
+      `;
+    } else {
+      pagerEl.innerHTML = '';
+    }
+  }
+
+  refreshAdminIcons();
+}
+
+// ==================== 6. HOMEPAGE SLOGANS & HERO STUDIO WITH LIVE PREVIEW ====================
+function renderLiveHeroPreviewFromForm() {
+  const form = document.getElementById('settingsForm');
+  const box = document.getElementById('liveHeroPreviewBox');
+  if (!form || !box) return;
+
+  const val = (name, fallback = '') => form.elements[name]?.value || fallback;
+  const ribbonOn = Boolean(form.elements.promoRibbonActive?.checked);
+  const ribbonTxt = val('promoRibbonText', '');
+  const accent = val('heroAccentTheme', 'rose');
+  const slogansCsv = val('rotatingSlogansCsv', '');
+  const firstSlogan = slogansCsv.split(',')[0]?.trim() || 'Индивидуальный дизайн за 1 день';
+
+  const accentGradients = {
+    rose: 'linear-gradient(135deg, #e5487b, #b42657)',
+    sunset: 'linear-gradient(135deg, #d97706, #e11d48)',
+    berry: 'linear-gradient(135deg, #be123c, #831843)',
+    violet: 'linear-gradient(135deg, #9333ea, #db2777)'
+  };
+
+  box.innerHTML = `
+    <div class="live-hero-topbar">
+      <span>● ${esc(val('topBarLeft', 'г. Бухара · Доставка по всему Узбекистану'))}</span>
+      <span style="color:#ff9ec0;">${esc(firstSlogan)}</span>
+    </div>
+    ${
+      ribbonOn && ribbonTxt
+        ? `<div style="background:#fde6f0;color:var(--rose-600);padding:5px 12px;font-size:11.5px;font-weight:800;text-align:center;border-bottom:1px solid #f7c2d7;">
+            ${esc(ribbonTxt)}
+          </div>`
+        : ''
+    }
+    <div class="live-hero-body">
+      <div>
+        <span class="ui-badge rose" style="margin-bottom:8px;">${esc(val('heroBadge', 'Слоган студии'))}</span>
+        <div style="font-family:'Montserrat',sans-serif;font-size:21px;font-weight:900;line-height:1.15;margin-bottom:8px;">
+          ${esc(val('heroTitleStart', 'Memory Print —'))}<br />
+          <span style="font-family:'Marck Script',cursive;font-weight:400;font-size:26px;background:${
+            accentGradients[accent] || accentGradients.rose
+          };-webkit-background-clip:text;background-clip:text;color:transparent;">
+            ${esc(val('heroTitleAccent', 'Воплощаем ваши идеи'))}
+          </span>
+          ${esc(val('heroTitleEnd', 'в жизнь!'))}
+        </div>
+        <p style="font-size:12px;color:var(--ink-500);margin:0 0 12px;">
+          ${esc(val('heroSubtitle', ''))}
+        </p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <span class="btn btn-rose" style="padding:7px 14px;font-size:11.5px;pointer-events:none;">
+            ${esc(val('heroPrimaryBtn', 'Каталог'))}
+          </span>
+          <span class="btn btn-outline" style="padding:7px 14px;font-size:11.5px;pointer-events:none;border-style:dashed;">
+            ${esc(val('heroSecondaryBtn', 'Свой дизайн в TG'))}
+          </span>
+        </div>
+      </div>
+
+      <div style="background:linear-gradient(155deg,#fdeaf1,#fdf0e6);border:1px solid #f2bfd2;border-radius:18px;padding:14px;position:relative;">
+        <span style="position:absolute;top:-10px;right:12px;background:var(--rose-500);color:#fff;font-family:'Caveat',cursive;font-size:16px;padding:2px 11px;border-radius:10px;transform:rotate(3deg);">
+          ${esc(val('heroStampText', 'С любовью'))}
+        </span>
+        <div style="background:#fff;border-radius:13px;padding:11px;display:flex;align-items:center;gap:10px;margin-top:8px;">
+          <img src="/photo_2026-11-28_20-19-20.jpg" style="width:38px;height:38px;border-radius:50%;object-fit:cover;" alt="" />
+          <span style="font-family:'Marck Script',cursive;font-size:17px;line-height:1.15;">
+            ${esc(val('heroQuoteText', 'Идеи, которые сохраняют ваши воспоминания'))}
+          </span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function populateSettingsForm() {
+  const form = document.getElementById('settingsForm');
+  const s = adminState.data.settings || {};
+  if (!form) return;
+
+  Array.from(form.elements).forEach((el) => {
+    if (!el.name) return;
+    if (el.type === 'checkbox') {
+      el.checked = Boolean(s[el.name]);
+    } else if (el.name === 'phoneDisplay') {
+      el.value = formatUzPhoneMask(s.phoneDisplay || s.whatsapp || '998930005338') || '+998 (93) 000-53-38';
+    } else if (el.name === 'rotatingSlogansCsv') {
+      const arr = Array.isArray(s.rotatingSlogans) && s.rotatingSlogans.length ? s.rotatingSlogans : [s.topBarMiddle || 'Индивидуальный дизайн за 1 день'];
+      el.value = arr.join(', ');
+    } else if (s[el.name] !== undefined) {
+      el.value = s[el.name];
+    }
+  });
+
+  renderLiveHeroPreviewFromForm();
+}
+
+function autoSizeTextarea(el) {
+  if (!el) return;
+  el.style.height = 'auto';
+  const maxH = 84; // до ~3 строк вниз, дальше появляется вертикальный скролл
+  const nextH = Math.min(el.scrollHeight, maxH);
+  el.style.height = `${Math.max(40, nextH)}px`;
+  el.style.overflowY = el.scrollHeight > maxH ? 'auto' : 'hidden';
+}
+
+function autoSizeWrapInputs(root = document) {
+  root.querySelectorAll('textarea.auto-wrap-input').forEach(autoSizeTextarea);
+}
+
+document.addEventListener('input', (e) => {
+  if (e.target && e.target.matches && e.target.matches('textarea.auto-wrap-input')) {
+    autoSizeTextarea(e.target);
+  }
+});
+
+function syncAdminModalScrollLock() {
+  const anyOpen =
+    document.getElementById('editorModal')?.classList.contains('open') ||
+    document.getElementById('confirmDeleteModal')?.classList.contains('open');
+  document.documentElement.classList.toggle('modal-open', Boolean(anyOpen));
+  document.body.classList.toggle('modal-open', Boolean(anyOpen));
+}
+
+function syncMobilePreviewPinUI() {
+  const pinned = adminState.mobilePreviewPinned !== false;
+  document.body.classList.toggle('mobile-preview-unpinned', !pinned);
+  document.querySelectorAll('.preview-pin-btn').forEach((btn) => {
+    btn.classList.toggle('is-unpinned', !pinned);
+    btn.title = pinned ? 'Открепить превью сверху' : 'Закрепить превью сверху';
+    btn.innerHTML = pinned
+      ? '<i data-lucide="pin-off"></i><span>Открепить</span>'
+      : '<i data-lucide="pin"></i><span>Закрепить</span>';
+  });
+  refreshAdminIcons();
+}
+
+function showEditorModal(title, html) {
+  const body = document.getElementById('editorModalBody');
+  const footer = document.getElementById('editorModalFooter');
+  document.getElementById('editorModalTitle').textContent = title;
+  body.innerHTML = html;
+  body.scrollTop = 0;
+
+  // Добавляем кнопку «Открепить / Закрепить» прямо в шапку карточки превью (видна только на телефонах)
+  body.querySelectorAll('.studio-preview-pane .preview-label-top').forEach((bar) => {
+    if (!bar.querySelector('.preview-pin-btn')) {
+      const pinBtn = document.createElement('button');
+      pinBtn.type = 'button';
+      pinBtn.className = 'preview-pin-btn';
+      bar.appendChild(pinBtn);
+    }
+  });
+  syncMobilePreviewPinUI();
+
+  // Закрепляем основную кнопку «Сохранить / Опубликовать» внизу окна, чтобы всегда была под руками
+  if (footer) {
+    footer.innerHTML = '';
+    const form = body.querySelector('form');
+    const submitBtn = form?.querySelector('button[type="submit"]');
+    if (form && submitBtn) {
+      if (!form.id) form.id = 'editorActiveForm';
+      submitBtn.setAttribute('form', form.id);
+      footer.appendChild(submitBtn);
+      footer.style.display = 'block';
+    } else {
+      footer.style.display = 'none';
+    }
+  }
+
+  adminState.editorDirty = false;
+  document.getElementById('editorModal').classList.add('open');
+  syncAdminModalScrollLock();
+  refreshAdminIcons();
+  requestAnimationFrame(() => autoSizeWrapInputs(body));
+}
+
+function closeEditorModal(force = false) {
+  const modal = document.getElementById('editorModal');
+  if (!modal || !modal.classList.contains('open')) return;
+
+  if (force !== true && adminState.editorDirty) {
+    askDeleteConfirmation({
+      title: 'Закрыть без сохранения?',
+      desc: 'Вы внесли изменения — если выйти сейчас, все несохранённые данные будут потеряны.',
+      confirmLabel: 'Закрыть',
+      cancelLabel: 'Остаться',
+      icon: 'alert-triangle',
+      onConfirm: () => closeEditorModal(true)
+    });
+    return;
+  }
+
+  adminState.editorDirty = false;
+  modal.classList.remove('open');
+  syncAdminModalScrollLock();
+}
+
+function askDeleteConfirmation({
+  title = 'Подтвердите удаление',
+  desc = 'Вы действительно хотите удалить этот элемент?',
+  confirmLabel = 'Да, удалить',
+  cancelLabel = 'Отмена',
+  icon = 'trash-2',
+  onConfirm
+}) {
+  const modal = document.getElementById('confirmDeleteModal');
+  const titleEl = document.getElementById('confirmDeleteTitle');
+  const descEl = document.getElementById('confirmDeleteDesc');
+  const iconWrap = document.getElementById('confirmDeleteIcon');
+  const confirmBtn = document.getElementById('confirmDeleteActionBtn');
+  const cancelBtn = document.getElementById('cancelDeleteModalBtn');
+  if (!modal) return;
+  if (titleEl) titleEl.textContent = title;
+  if (descEl) descEl.textContent = desc;
+  if (iconWrap) iconWrap.innerHTML = `<i data-lucide="${esc(icon)}"></i>`;
+  if (confirmBtn) confirmBtn.innerHTML = `<i data-lucide="${esc(icon)}"></i> ${esc(confirmLabel)}`;
+  if (cancelBtn) cancelBtn.textContent = cancelLabel;
+  adminState.pendingDeleteAction = onConfirm;
+  modal.classList.add('open');
+  modal.setAttribute('aria-hidden', 'false');
+  syncAdminModalScrollLock();
+  refreshAdminIcons();
+}
+
+function closeDeleteConfirmation() {
+  const modal = document.getElementById('confirmDeleteModal');
+  if (modal) {
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
+  }
+  adminState.pendingDeleteAction = null;
+  syncAdminModalScrollLock();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  refreshAdminIcons();
+
+  document.getElementById('togglePwdBtn')?.addEventListener('click', () => {
+    const inp = document.getElementById('passwordInput');
+    const btn = document.getElementById('togglePwdBtn');
+    if (!inp || !btn) return;
+    const isHidden = inp.type === 'password';
+    inp.type = isHidden ? 'text' : 'password';
+    btn.innerHTML = `<i data-lucide="${isHidden ? 'eye-off' : 'eye'}"></i>`;
+    refreshAdminIcons();
+  });
+
+  document.getElementById('adminLoginForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errBox = document.getElementById('loginError');
+    const errTxt = document.getElementById('loginErrorText');
+    errBox.classList.remove('show');
+    try {
+      const res = await apiFetch('/api/admin/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          login: document.getElementById('loginInput').value.trim(),
+          password: document.getElementById('passwordInput').value
+        })
+      });
+      adminState.token = res.token;
+      sessionStorage.setItem('mp_admin_token', res.token);
+      document.getElementById('loginInput').value = '';
+      document.getElementById('passwordInput').value = '';
+      await loadAdminData();
+    } catch (err) {
+      if (errTxt) errTxt.textContent = err.message;
+      errBox.classList.add('show');
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    const tabBtn = e.target.closest('[data-tab]');
+    if (tabBtn) {
+      switchAdminTab(tabBtn.dataset.tab);
+      return;
+    }
+    const statJump = e.target.closest('[data-jump-admin-tab]');
+    if (statJump) {
+      switchAdminTab(statJump.dataset.jumpAdminTab);
+    }
+  });
+
+  document.getElementById('adminProdSearch')?.addEventListener('input', (e) => {
+    adminState.prodQuery = e.target.value || '';
+    renderProductsTable();
+  });
+
+  document.getElementById('adminOrdersSearch')?.addEventListener('input', (e) => {
+    adminState.orderQuery = e.target.value || '';
+    adminState.orderPage = 0;
+    renderOrdersTable();
+  });
+
+  document.getElementById('logoutBtn')?.addEventListener('click', logoutAdmin);
+  document.getElementById('mobileLogoutBtn')?.addEventListener('click', logoutAdmin);
+  document.getElementById('closeEditorModalBtn')?.addEventListener('click', () => closeEditorModal(false));
+
+  const editorBodyEl = document.getElementById('editorModalBody');
+  const markEditorDirty = () => {
+    if (document.getElementById('editorModal')?.classList.contains('open')) {
+      adminState.editorDirty = true;
+    }
+  };
+  editorBodyEl?.addEventListener('input', markEditorDirty);
+  editorBodyEl?.addEventListener('change', markEditorDirty);
+  editorBodyEl?.addEventListener('click', (e) => {
+    const pinBtn = e.target.closest('.preview-pin-btn');
+    if (pinBtn) {
+      adminState.mobilePreviewPinned = !adminState.mobilePreviewPinned;
+      try {
+        localStorage.setItem('mp_admin_mobile_preview_pinned', adminState.mobilePreviewPinned ? '1' : '0');
+      } catch {}
+      syncMobilePreviewPinUI();
+      showAdminToast(adminState.mobilePreviewPinned ? 'Превью закреплено сверху' : 'Превью откреплено');
+      return;
+    }
+    const btn = e.target.closest(
+      'button[data-pbadge], button[data-vdel], button[data-prdel], button[data-photo-del], button[data-photo-main], button[data-btype], button[data-bbadge], button[data-dpct], button[data-bmode], button[data-blink], button[data-cicon], #pAddVariantBtn, #prAddRowBtn'
+    );
+    if (btn) markEditorDirty();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (document.getElementById('confirmDeleteModal')?.classList.contains('open')) {
+      closeDeleteConfirmation();
+    } else if (document.getElementById('editorModal')?.classList.contains('open')) {
+      closeEditorModal(false);
+    }
+  });
+  document.getElementById('addNewProductBtn')?.addEventListener('click', () => openProductModal());
+  document.getElementById('addNewBannerBtn')?.addEventListener('click', () => openBannerModal());
+  document.getElementById('addNewCategoryBtn')?.addEventListener('click', () => openCategoryModal());
+  document.getElementById('addNewPriceGroupBtn')?.addEventListener('click', () => openPriceModal());
+  document.getElementById('refreshOrdersBtn')?.addEventListener('click', async () => {
+    await loadAdminData();
+    showAdminToast('Список заявок обновлён');
+  });
+
+  // Живая студия главной страницы и слоганов + автоформат телефона +998 (xx) xxx-xx-xx
+  const settingsForm = document.getElementById('settingsForm');
+  const adminPhoneInp = document.getElementById('adminPhoneMaskInp');
+  adminPhoneInp?.addEventListener('input', (e) => {
+    const formatted = formatUzPhoneMask(e.target.value);
+    if (formatted) e.target.value = formatted;
+    const digitsOnly = String(e.target.value || '').replace(/\D/g, '');
+    const waHidden = document.getElementById('adminWhatsappAutoInp');
+    if (waHidden && digitsOnly.length >= 9) {
+      waHidden.value = digitsOnly.startsWith('998') ? digitsOnly : `998${digitsOnly.slice(-9)}`;
+    }
+  });
+
+  settingsForm?.addEventListener('input', renderLiveHeroPreviewFromForm);
+  settingsForm?.addEventListener('change', renderLiveHeroPreviewFromForm);
+
+  document.getElementById('heroAccentSwatches')?.addEventListener('click', (e) => {
+    const dot = e.target.closest('[data-accent]');
+    if (!dot) return;
+    document.getElementById('heroAccentThemeInput').value = dot.dataset.accent;
+    document.querySelectorAll('[data-accent]').forEach((d) => d.classList.toggle('active', d === dot));
+    renderLiveHeroPreviewFromForm();
+  });
+
+  document.getElementById('heroMoodPresets')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mood]');
+    if (!btn || !settingsForm) return;
+    const preset = HERO_MOOD_PRESETS[btn.dataset.mood];
+    if (!preset) return;
+    document.querySelectorAll('[data-mood]').forEach((b) => b.classList.toggle('active', b === btn));
+    Object.entries(preset).forEach(([k, v]) => {
+      const el = settingsForm.elements[k];
+      if (!el) return;
+      if (el.type === 'checkbox') el.checked = Boolean(v);
+      else el.value = v;
+    });
+    document.querySelectorAll('[data-accent]').forEach((d) => {
+      d.classList.toggle('active', d.dataset.accent === (preset.heroAccentTheme || 'rose'));
+    });
+    renderLiveHeroPreviewFromForm();
+    showAdminToast('Шаблон применён к превью — нажмите «Сохранить», чтобы опубликовать');
+  });
+
+  settingsForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const payload = { ...(adminState.data.settings || {}) };
+    Array.from(e.target.elements).forEach((el) => {
+      if (!el.name || el.name === 'rotatingSlogansCsv') return;
+      if (el.type === 'checkbox') payload[el.name] = el.checked;
+      else payload[el.name] = el.value.trim();
+    });
+    const phoneDigits = String(payload.phoneDisplay || '').replace(/\D/g, '');
+    if (phoneDigits.length >= 9) {
+      payload.whatsapp = phoneDigits.startsWith('998') ? phoneDigits : `998${phoneDigits.slice(-9)}`;
+    }
+    const slogansArr = (e.target.elements.rotatingSlogansCsv?.value || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    payload.rotatingSlogans = slogansArr;
+    if (slogansArr[0]) payload.topBarMiddle = slogansArr[0];
+
+    try {
+      await apiFetch('/api/admin/settings', { method: 'PUT', body: JSON.stringify(payload) });
+      showAdminToast('Оформление главной страницы и контакты сохранены');
+      await loadAdminData();
+    } catch (err) {
+      showAdminToast(err.message);
+    }
+  });
+
+  document.getElementById('cancelDeleteModalBtn')?.addEventListener('click', closeDeleteConfirmation);
+  document.getElementById('confirmDeleteActionBtn')?.addEventListener('click', async () => {
+    const fn = adminState.pendingDeleteAction;
+    closeDeleteConfirmation();
+    if (typeof fn === 'function') {
+      try {
+        await fn();
+      } catch (err) {
+        showAdminToast(err.message || 'Ошибка при удалении');
+      }
+    }
+  });
+
+  document.addEventListener('click', async (e) => {
+    if (e.target.classList.contains('admin-modal-bg')) {
+      closeEditorModal();
+      return;
+    }
+    if (e.target.classList.contains('admin-confirm-bg')) {
+      closeDeleteConfirmation();
+      return;
+    }
+
+    const pickerTrigger = e.target.closest('#adminCatPickerBtn');
+    if (pickerTrigger) {
+      const wrap = document.getElementById('adminCatPickerWrap');
+      const isOpen = wrap?.classList.toggle('open');
+      pickerTrigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      return;
+    }
+
+    const pickerReset = e.target.closest('#adminCatResetBtn');
+    if (pickerReset) {
+      adminState.prodCatFilter = 'all';
+      document.getElementById('adminCatPickerWrap')?.classList.remove('open');
+      renderProductsTable();
+      return;
+    }
+
+    const adminCatBtn = e.target.closest('[data-admin-pcat]');
+    if (adminCatBtn) {
+      adminState.prodCatFilter = adminCatBtn.dataset.adminPcat;
+      const wrap = document.getElementById('adminCatPickerWrap');
+      wrap?.classList.remove('open');
+      document.getElementById('adminCatPickerBtn')?.setAttribute('aria-expanded', 'false');
+      renderProductsTable();
+      return;
+    }
+
+    if (!e.target.closest('#adminCatPickerWrap')) {
+      document.getElementById('adminCatPickerWrap')?.classList.remove('open');
+      document.getElementById('adminCatPickerBtn')?.setAttribute('aria-expanded', 'false');
+    }
+
+    const editProd = e.target.closest('[data-edit-product]');
+    if (editProd) {
+      const item = adminState.data.products.find((p) => String(p._id) === editProd.dataset.editProduct);
+      if (item) openProductModal(item);
+      return;
+    }
+    const delProd = e.target.closest('[data-del-product]');
+    if (delProd) {
+      const id = delProd.dataset.delProduct;
+      const item = adminState.data.products.find((p) => String(p._id) === id);
+      askDeleteConfirmation({
+        title: 'Удалить товар из каталога?',
+        desc: `Карточка «${item?.title || 'Товар'}» будет удалена с витрины сайта. Вы уверены?`,
+        onConfirm: async () => {
+          await apiFetch(`/api/admin/products/${id}`, { method: 'DELETE' });
+          showAdminToast('Товар удалён');
+          await loadAdminData();
+        }
+      });
+      return;
+    }
+
+    const editBanner = e.target.closest('[data-edit-banner]');
+    if (editBanner) {
+      const item = adminState.data.banners.find((b) => String(b._id) === editBanner.dataset.editBanner);
+      if (item) openBannerModal(item);
+      return;
+    }
+    const delBanner = e.target.closest('[data-del-banner]');
+    if (delBanner) {
+      const id = delBanner.dataset.delBanner;
+      const item = adminState.data.banners.find((b) => String(b._id) === id);
+      askDeleteConfirmation({
+        title: 'Удалить фото-баннер?',
+        desc: `Баннер «${item?.title || 'Фото-баннер'}» будет удалён с главной страницы.`,
+        onConfirm: async () => {
+          await apiFetch(`/api/admin/banners/${id}`, { method: 'DELETE' });
+          showAdminToast('Баннер удалён');
+          await loadAdminData();
+        }
+      });
+      return;
+    }
+
+    const editCat = e.target.closest('[data-edit-cat]');
+    if (editCat) {
+      const item = adminState.data.categories.find((c) => String(c._id) === editCat.dataset.editCat);
+      if (item) openCategoryModal(item);
+      return;
+    }
+    const delCat = e.target.closest('[data-del-cat]');
+    if (delCat) {
+      const id = delCat.dataset.delCat;
+      const item = adminState.data.categories.find((c) => String(c._id) === id);
+      askDeleteConfirmation({
+        title: 'Удалить категорию?',
+        desc: `Раздел «${item?.name || 'Категория'}» будет удалён из списка категорий.`,
+        onConfirm: async () => {
+          await apiFetch(`/api/admin/categories/${id}`, { method: 'DELETE' });
+          showAdminToast('Категория удалена');
+          await loadAdminData();
+        }
+      });
+      return;
+    }
+
+    const editPrice = e.target.closest('[data-edit-price]');
+    if (editPrice) {
+      const item = adminState.data.priceGroups.find((g) => String(g._id) === editPrice.dataset.editPrice);
+      if (item) openPriceModal(item);
+      return;
+    }
+    const delPrice = e.target.closest('[data-del-price]');
+    if (delPrice) {
+      const id = delPrice.dataset.delPrice;
+      const item = adminState.data.priceGroups.find((g) => String(g._id) === id);
+      askDeleteConfirmation({
+        title: 'Удалить раздел прайс-листа?',
+        desc: `Раздел «${item?.categoryTitle || 'Прайс'}» со всеми его строками цен будет удалён.`,
+        onConfirm: async () => {
+          await apiFetch(`/api/admin/prices/${id}`, { method: 'DELETE' });
+          showAdminToast('Раздел прайса удалён');
+          await loadAdminData();
+        }
+      });
+      return;
+    }
+
+    const delOrder = e.target.closest('[data-del-order]');
+    if (delOrder) {
+      const id = delOrder.dataset.delOrder;
+      const item = adminState.data.orders.find((o) => String(o._id) === id);
+      askDeleteConfirmation({
+        title: 'Удалить заявку клиента?',
+        desc: `Заказ ${item?.orderNumber || ''} (${item?.customerName || 'клиент'}) будет удалён из базы.`,
+        onConfirm: async () => {
+          await apiFetch(`/api/admin/orders/${id}`, { method: 'DELETE' });
+          showAdminToast('Заявка удалена');
+          await loadAdminData();
+        }
+      });
+      return;
+    }
+
+    const orderFilterTrigger = e.target.closest('#adminOrderFilterBtn');
+    const orderFilterWrap = document.getElementById('adminOrderFilterWrap');
+    if (orderFilterTrigger && orderFilterWrap) {
+      document.getElementById('adminOrderSortWrap')?.classList.remove('open');
+      const open = orderFilterWrap.classList.toggle('open');
+      orderFilterTrigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+      return;
+    }
+
+    const orderFilterBtn = e.target.closest('[data-order-filter]');
+    if (orderFilterBtn) {
+      adminState.orderFilter = orderFilterBtn.dataset.orderFilter || 'all';
+      adminState.orderPage = 0;
+      orderFilterWrap?.classList.remove('open');
+      document.getElementById('adminOrderFilterBtn')?.setAttribute('aria-expanded', 'false');
+      renderOrdersTable();
+      return;
+    }
+
+    if (orderFilterWrap && !e.target.closest('#adminOrderFilterWrap')) {
+      orderFilterWrap.classList.remove('open');
+      document.getElementById('adminOrderFilterBtn')?.setAttribute('aria-expanded', 'false');
+    }
+
+    const statusDropBtn = e.target.closest('[data-order-status-btn]');
+    if (statusDropBtn) {
+      const wrap = statusDropBtn.closest('.ord-status-drop');
+      const wasOpen = wrap?.classList.contains('open');
+      document.querySelectorAll('.ord-status-drop.open').forEach((el) => {
+        el.classList.remove('open');
+        el.querySelector('[data-order-status-btn]')?.setAttribute('aria-expanded', 'false');
+      });
+      if (wrap && !wasOpen) {
+        wrap.classList.add('open');
+        statusDropBtn.setAttribute('aria-expanded', 'true');
+      }
+      return;
+    }
+
+    const setStatusBtn = e.target.closest('[data-set-order-status]');
+    if (setStatusBtn) {
+      const oid = setStatusBtn.dataset.setOrderStatus;
+      const nextStatus = setStatusBtn.dataset.statusVal;
+      document.querySelectorAll('.ord-status-drop.open').forEach((el) => el.classList.remove('open'));
+      await apiFetch(`/api/admin/orders/${oid}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus })
+      });
+      const localOrd = (adminState.data.orders || []).find((o) => String(o._id) === oid);
+      if (localOrd) localOrd.status = nextStatus;
+      renderOrdersTable();
+      showAdminToast('Статус заказа обновлён');
+      return;
+    }
+
+    if (!e.target.closest('.ord-status-drop')) {
+      document.querySelectorAll('.ord-status-drop.open').forEach((el) => {
+        el.classList.remove('open');
+        el.querySelector('[data-order-status-btn]')?.setAttribute('aria-expanded', 'false');
+      });
+    }
+
+    const completeOrdBtn = e.target.closest('[data-complete-order]');
+    if (completeOrdBtn) {
+      const oid = completeOrdBtn.dataset.completeOrder;
+      await apiFetch(`/api/admin/orders/${oid}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'completed' })
+      });
+      const localOrd = (adminState.data.orders || []).find((o) => String(o._id) === oid);
+      if (localOrd) localOrd.status = 'completed';
+      renderOrdersTable();
+      showAdminToast('Заказ отмечен как выполненный');
+      return;
+    }
+
+    const orderPageBtn = e.target.closest('[data-order-page]');
+    if (orderPageBtn && !orderPageBtn.disabled) {
+      adminState.orderPage = Number(orderPageBtn.dataset.orderPage) || 0;
+      renderOrdersTable();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    const orderSortTrigger = e.target.closest('#adminOrderSortBtn');
+    const orderSortWrap = document.getElementById('adminOrderSortWrap');
+    if (orderSortTrigger && orderSortWrap) {
+      const open = orderSortWrap.classList.toggle('open');
+      orderSortTrigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+      return;
+    }
+
+    const orderSortOpt = e.target.closest('[data-order-sort]');
+    if (orderSortOpt && orderSortWrap) {
+      adminState.orderSort = orderSortOpt.dataset.orderSort || 'newest';
+      const lbl = document.getElementById('adminOrderSortLabel');
+      if (lbl) lbl.textContent = orderSortOpt.querySelector('span')?.textContent || 'Сначала новые';
+      orderSortWrap.querySelectorAll('[data-order-sort]').forEach((b) => {
+        b.classList.toggle('active', b === orderSortOpt);
+      });
+      orderSortWrap.classList.remove('open');
+      document.getElementById('adminOrderSortBtn')?.setAttribute('aria-expanded', 'false');
+      renderOrdersTable();
+      return;
+    }
+
+    if (orderSortWrap && !e.target.closest('#adminOrderSortWrap')) {
+      orderSortWrap.classList.remove('open');
+      document.getElementById('adminOrderSortBtn')?.setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  document.addEventListener('change', async (e) => {
+    const statusSel = e.target.closest('[data-order-status]');
+    if (!statusSel) return;
+    const oid = statusSel.dataset.orderStatus;
+    const nextStatus = statusSel.value;
+    await apiFetch(`/api/admin/orders/${oid}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: nextStatus })
+    });
+    const localOrd = (adminState.data.orders || []).find((o) => String(o._id) === oid);
+    if (localOrd) localOrd.status = nextStatus;
+    renderOrdersTable();
+    showAdminToast('Статус заказа обновлён');
+  });
+
+  window.addEventListener('popstate', () => {
+    if (!adminState.token) return;
+    switchAdminTab(getAdminTabFromPath(), false);
+  });
+
+  if (adminState.token) {
+    loadAdminData();
+  } else {
+    const loginInp = document.getElementById('loginInput');
+    const pwdInp = document.getElementById('passwordInput');
+    if (loginInp) loginInp.value = '';
+    if (pwdInp) pwdInp.value = '';
+    if (window.location.pathname === '/admin' || window.location.pathname === '/admin/') {
+      window.history.replaceState({}, '', '/admin/login');
+    }
+  }
+});
