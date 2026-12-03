@@ -3,7 +3,7 @@ module.exports = {
     {
       name: 'memory-print',
       script: 'server.js',
-      cwd: '/var/www/memory_marketplace',
+      cwd: '/var/www/memoryprint_marketplace',
       instances: 1,
       exec_mode: 'fork',
       autorestart: true,
