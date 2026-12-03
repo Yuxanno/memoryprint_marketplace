@@ -161,6 +161,7 @@ function navigateTo(path, options = {}) {
   document.querySelectorAll('.page-view').forEach((v) => {
     v.classList.toggle('active', v.id === targetId);
   });
+  document.body.classList.toggle('is-product-detail', Boolean(prodMatch));
 
   if (prodMatch) {
     renderProductDetailPage(decodeURIComponent(prodMatch[1]));
@@ -351,7 +352,7 @@ function applySiteSettings() {
   setText('contactTgText', `t.me/${tgUser}`);
   setText('contactIgText', `@${igUser}`);
   setText('contactCityText', s.city || 'г. Бухара');
-  setText('contactHoursText', `${s.workingHours || 'Ежедневно 09:00–20:00'} · Доставка по Узбекистану`);
+  setText('contactHoursText', s.workingHours || 'Ежедневно 09:00–20:00');
   setText('catalogTgInlineLink', `@${tgUser}`);
 
   ['topWhatsappLink', 'mobileWaDirect', 'contactCardWa', 'contactsDirectWaBtn', 'footerWa', 'floatWaBtn'].forEach((id) =>
@@ -884,7 +885,7 @@ function renderUzumMobileCatalog() {
                   <strong>${escapeHtml(pdfCat.name)}</strong>
                   <span class="uzum-pdf-badge"><i data-lucide="zap"></i> 5 мин в TG</span>
                 </div>
-                <span>Электронные файлы без доставки — печать дома</span>
+                <span>Электронные файлы — мгновенная отправка в чат</span>
               </div>
               <span class="uzum-pdf-right">
                 <span class="uzum-pdf-count">${pdfCount}</span>
@@ -1406,98 +1407,75 @@ function renderProductDetailPage(idOrSlug) {
 
   root.innerHTML = `
     <div class="pd-topbar">
-      <div class="pd-crumbs">
-        <button type="button" class="pd-back-btn" id="pdBackBtn">
-          <i data-lucide="arrow-left"></i> <span>Назад</span>
-        </button>
-        <nav class="pd-breadcrumbs" aria-label="Навигация">
-          <a href="/" data-route="/">Главная</a>
-          <i data-lucide="chevron-right"></i>
-          <a href="/catalog" data-pd-cat="${escapeHtml(p.categorySlug || 'all')}">${escapeHtml(catName)}</a>
-          <i data-lucide="chevron-right"></i>
-          <span>${escapeHtml(p.title)}</span>
-        </nav>
-      </div>
+      <button type="button" class="pd-back-btn" id="pdBackBtn">
+        <i data-lucide="arrow-left"></i> <span>Назад</span>
+      </button>
 
       <div class="pd-top-actions">
-        <button type="button" class="pd-act-pill" id="pdShareBtn" title="Скопировать ссылку">
-          <i data-lucide="share-2"></i> <span>Поделиться</span>
+        <button type="button" class="pd-act-pill" id="pdShareBtn" title="Скопировать ссылку" aria-label="Поделиться">
+          <i data-lucide="share-2"></i>
         </button>
-        <button type="button" class="pd-act-pill ${isFav ? 'active' : ''}" data-toggle-fav="${escapeHtml(pid)}" title="В избранное">
-          <i data-lucide="heart"></i> <span>${isFav ? 'В избранном' : 'В избранное'}</span>
+        <button type="button" class="pd-act-pill ${isFav ? 'active' : ''}" data-toggle-fav="${escapeHtml(pid)}" title="В избранное" aria-label="В избранное">
+          <i data-lucide="heart"></i>
         </button>
       </div>
     </div>
 
-    <div class="pd-main-grid">
-      <!-- ГАЛЕРЕЯ ФОТО (КАК В UZUM MARKET) -->
-      <div class="pd-gallery ${photos.length > 1 ? 'has-thumbs' : ''}">
-        ${
-          photos.length > 1
-            ? `<div class="pd-thumbs" id="pdThumbs">
-                ${photos
-                  .map(
-                    (url, idx) => `
-                  <button type="button" class="pd-thumb ${idx === activePhotoIdx ? 'active' : ''}" data-pd-photo="${idx}">
-                    <img src="${escapeHtml(url)}" alt="Фото ${idx + 1}" loading="lazy" />
-                  </button>`
-                  )
-                  .join('')}
-              </div>`
-            : ''
-        }
-
-        <div class="pd-stage theme-${theme} ${photos.length ? 'has-photo' : ''}" id="pdPhotoStage">
-          ${p.badge ? `<span class="pd-badge">${escapeHtml(p.badge)}</span>` : ''}
+    <div class="pd-shell">
+      <div class="pd-main-grid">
+        <!-- ГАЛЕРЕЯ ФОТО -->
+        <div class="pd-gallery ${photos.length > 1 ? 'has-thumbs' : ''}">
           ${
             photos.length > 1
-              ? `<span class="pd-counter">${activePhotoIdx + 1} / ${photos.length}</span>`
+              ? `<div class="pd-thumbs" id="pdThumbs">
+                  ${photos
+                    .map(
+                      (url, idx) => `
+                    <button type="button" class="pd-thumb ${idx === activePhotoIdx ? 'active' : ''}" data-pd-photo="${idx}">
+                      <img src="${escapeHtml(url)}" alt="Фото ${idx + 1}" loading="lazy" />
+                    </button>`
+                    )
+                    .join('')}
+                </div>`
               : ''
           }
-          ${
-            mainPhotoUrl
-              ? `<img src="${escapeHtml(mainPhotoUrl)}" alt="${escapeHtml(p.title)}" class="pd-main-img" id="pdMainImg" />
-                 <button type="button" class="pd-zoom-btn" data-lightbox-src="${escapeHtml(mainPhotoUrl)}" data-lightbox-title="${escapeHtml(p.title)}" title="Увеличить">
-                   <i data-lucide="zoom-in"></i>
-                 </button>`
-              : `<div class="pd-placeholder-ico"><i data-lucide="${escapeHtml(p.icon || 'camera')}"></i></div>`
-          }
-          ${
-            photos.length > 1
-              ? `<button type="button" class="pd-nav-arr prev" id="pdPrevPhoto" aria-label="Предыдущее фото"><i data-lucide="chevron-left"></i></button>
-                 <button type="button" class="pd-nav-arr next" id="pdNextPhoto" aria-label="Следующее фото"><i data-lucide="chevron-right"></i></button>`
-              : ''
-          }
-        </div>
-      </div>
 
-      <!-- ПРАВАЯ КОЛОНКА: ИНФО + КАРТОЧКА ПОКУПКИ -->
-      <div class="pd-side">
-        <div class="pd-head-block">
-          <a href="/catalog" class="pd-cat-chip" data-pd-cat="${escapeHtml(p.categorySlug || 'all')}">
-            <i data-lucide="${escapeHtml(catObj?.icon || p.icon || 'sparkles')}"></i>
-            <span>${escapeHtml(catName)}</span>
-          </a>
-          <h1 class="pd-title">${escapeHtml(p.title)}</h1>
-        </div>
-
-        <div class="pd-buy-card">
-          <div class="pd-price-row">
-            <div>
-              <span class="pd-price-kicker">Цена</span>
-              <div class="pd-price-val" id="pdPriceVal">${escapeHtml(activePriceLabel)}</div>
-            </div>
+          <div class="pd-stage theme-${theme} ${photos.length ? 'has-photo' : ''}" id="pdPhotoStage">
+            ${p.badge ? `<span class="pd-badge">${escapeHtml(p.badge)}</span>` : ''}
             ${
-              p.isPdf
-                ? `<span class="pd-delivery-badge pdf"><i data-lucide="zap"></i> PDF за 5 мин</span>`
-                : `<span class="pd-delivery-badge"><i data-lucide="truck"></i> Доставка по РУз</span>`
+              photos.length > 1
+                ? `<span class="pd-counter">${activePhotoIdx + 1} / ${photos.length}</span>`
+                : ''
             }
+            ${
+              mainPhotoUrl
+                ? `<img src="${escapeHtml(mainPhotoUrl)}" alt="${escapeHtml(p.title)}" class="pd-main-img" id="pdMainImg" />
+                   <button type="button" class="pd-zoom-btn" data-lightbox-src="${escapeHtml(mainPhotoUrl)}" data-lightbox-title="${escapeHtml(p.title)}" title="Увеличить">
+                     <i data-lucide="zoom-in"></i>
+                   </button>`
+                : `<div class="pd-placeholder-ico"><i data-lucide="${escapeHtml(p.icon || 'camera')}"></i></div>`
+            }
+            ${
+              photos.length > 1
+                ? `<button type="button" class="pd-nav-arr prev" id="pdPrevPhoto" aria-label="Предыдущее фото"><i data-lucide="chevron-left"></i></button>
+                   <button type="button" class="pd-nav-arr next" id="pdNextPhoto" aria-label="Следующее фото"><i data-lucide="chevron-right"></i></button>`
+                : ''
+            }
+          </div>
+        </div>
+
+        <!-- ИНФОРМАЦИЯ И ДЕЙСТВИЯ -->
+        <div class="pd-side">
+          <div class="pd-head-block">
+            <span class="pd-cat-label">${escapeHtml(catName)}</span>
+            <h1 class="pd-title">${escapeHtml(p.title)}</h1>
+            <div class="pd-price-val" id="pdPriceVal">${escapeHtml(activePriceLabel)}</div>
           </div>
 
           ${
             variants
               ? `<div class="pd-variants-block">
-                  <span class="pd-block-label">Выберите вариант:</span>
+                  <span class="pd-block-label">Вариант</span>
                   <div class="pd-variants-chips" id="pdVariantsChips">
                     ${variants
                       .map(
@@ -1513,6 +1491,21 @@ function renderProductDetailPage(idOrSlug) {
               : ''
           }
 
+          ${
+            p.description || (Array.isArray(p.features) && p.features.length)
+              ? `<div class="pd-desc-inline">
+                  ${p.description ? `<p class="pd-desc-text">${escapeHtml(p.description)}</p>` : ''}
+                  ${
+                    Array.isArray(p.features) && p.features.length
+                      ? `<ul class="pd-features-list">
+                          ${p.features.map((f) => `<li><i data-lucide="check"></i> <span>${escapeHtml(f)}</span></li>`).join('')}
+                        </ul>`
+                      : ''
+                  }
+                </div>`
+              : ''
+          }
+
           <div class="pd-cta-stack">
             ${
               inCartQty > 0
@@ -1523,7 +1516,7 @@ function renderProductDetailPage(idOrSlug) {
                       <button type="button" class="pd-step-btn" id="pdStepInc" aria-label="Увеличить">+</button>
                     </div>
                     <button type="button" class="btn-primary pd-checkout-btn" id="pdOpenCartBtn">
-                      <i data-lucide="shopping-bag"></i> Оформить заказ
+                      <i data-lucide="shopping-bag"></i> Оформить
                     </button>
                   </div>`
                 : `<button type="button" class="btn-primary pd-add-main-btn" id="pdAddToCartBtn">
@@ -1532,32 +1525,10 @@ function renderProductDetailPage(idOrSlug) {
             }
 
             <button type="button" class="btn-tg-solid pd-custom-btn" data-open-custom="${escapeHtml(p.title)}">
-              <i data-lucide="sparkles"></i> Заказать со своим дизайном
+              <i data-lucide="sparkles"></i> Свой дизайн
             </button>
           </div>
-
-          <div class="pd-perks">
-            <div class="pd-perk"><i data-lucide="check-circle-2"></i><span>Печать от 1 шт.</span></div>
-            <div class="pd-perk"><i data-lucide="palette"></i><span>Макет перед печатью</span></div>
-            <div class="pd-perk"><i data-lucide="gift"></i><span>Бережная упаковка</span></div>
-          </div>
         </div>
-
-        ${
-          p.description || (Array.isArray(p.features) && p.features.length)
-            ? `<div class="pd-desc-card">
-                <h3>О товаре</h3>
-                ${p.description ? `<p class="pd-desc-text">${escapeHtml(p.description)}</p>` : ''}
-                ${
-                  Array.isArray(p.features) && p.features.length
-                    ? `<ul class="pd-features-list">
-                        ${p.features.map((f) => `<li><i data-lucide="check"></i> <span>${escapeHtml(f)}</span></li>`).join('')}
-                      </ul>`
-                    : ''
-                }
-              </div>`
-            : ''
-        }
       </div>
     </div>
 
@@ -1566,14 +1537,13 @@ function renderProductDetailPage(idOrSlug) {
         ? `<div class="pd-related">
             <div class="pd-related-head">
               <h2>Похожие товары</h2>
-              <a href="/catalog" data-route="/catalog" class="pd-related-all">Весь каталог →</a>
             </div>
             <div class="products-grid">${related.map((item) => buildProductCardHtml(item, 'pd')).join('')}</div>
           </div>`
         : ''
     }
 
-    <!-- МОБИЛЬНАЯ ЗАКРЕПЛЁННАЯ ПАНЕЛЬ ПОКУПКИ ВНИЗУ (КАК В UZUM) -->
+    <!-- МОБИЛЬНАЯ ПАНЕЛЬ ПОКУПКИ ВНИЗУ (ЧИСТАЯ, БЕЗ ЛИШНЕГО ТАББАРА) -->
     <div class="pd-mobile-dock">
       <div class="pd-dock-price">
         <span>Цена</span>
@@ -1587,7 +1557,7 @@ function renderProductDetailPage(idOrSlug) {
                 <span class="pd-step-qty">${inCartQty}</span>
                 <button type="button" class="pd-step-btn" id="pdMobInc">+</button>
               </div>
-              <button type="button" class="btn-primary pd-dock-go" id="pdMobCart">Заказ</button>
+              <button type="button" class="btn-primary pd-dock-go" id="pdMobCart">Оформить</button>
             </div>`
           : `<button type="button" class="btn-primary pd-dock-add" id="pdMobAdd">
               <i data-lucide="shopping-bag"></i> В заказ
@@ -1918,6 +1888,14 @@ function initGiftBuilder() {
 }
 
 // ==================== FAVORITES & CART ====================
+function refreshActiveProductDetail() {
+  const path = state.currentPage || window.location.pathname || '';
+  const pm = /^\/product\/([^/]+)$/i.exec(path);
+  if (pm && document.getElementById('page-product')?.classList.contains('active')) {
+    renderProductDetailPage(decodeURIComponent(pm[1]));
+  }
+}
+
 function toggleFavorite(productId) {
   const id = String(productId);
   const idx = state.favorites.indexOf(id);
@@ -1931,6 +1909,7 @@ function toggleFavorite(productId) {
   localStorage.setItem('mp_favs_v2', JSON.stringify(state.favorites));
   updateFavBadge();
   renderAllProductViews();
+  refreshActiveProductDetail();
   refreshIcons();
 }
 
@@ -1949,6 +1928,7 @@ function saveCart() {
   renderProducts();
   renderPdfPage();
   renderPriceList();
+  refreshActiveProductDetail();
   refreshIcons();
 }
 
@@ -2050,8 +2030,8 @@ function syncOrderModeUI(isCustom) {
     pdfPanel.style.display = hasPdf ? 'block' : 'none';
     if (pdfDesc) {
       pdfDesc.textContent = allPdf
-        ? 'Доставка курьером не нужна — отправим готовые PDF-файлы сразу в мессенджер.'
-        : 'В заказе есть PDF — файлы отправим сразу в чат, а печатные товары доставим по адресу ниже.';
+        ? 'Отправим готовые PDF-файлы сразу в ваш мессенджер.'
+        : 'В заказе есть PDF — файлы отправим сразу в чат.';
     }
   }
   if (tgHandleWrap) {
@@ -2074,7 +2054,7 @@ function syncOrderModeUI(isCustom) {
     if (cityWrap) cityWrap.style.display = '';
     if (delivWrap) delivWrap.style.display = '';
     if (designToggleWrap) designToggleWrap.style.display = '';
-    if (step2Label) step2Label.textContent = 'Как получить';
+    if (step2Label) step2Label.textContent = 'Детали заказа';
     if (citySel && citySel.value === 'Только онлайн (PDF формат)') {
       citySel.value = 'г. Бухара';
     }

@@ -18,8 +18,8 @@
   />
 
   <link rel="stylesheet" href="/vendor/swiper/swiper-bundle.min.css" />
-  <link rel="stylesheet" href="/css/styles.css" />
-  <link rel="stylesheet" href="/css/redesign.css" />
+  <link rel="stylesheet" href="/css/styles.css?v=10" />
+  <link rel="stylesheet" href="/css/redesign.css?v=10" />
 </head>
 <body>
   <!-- Тонкий GPU-индикатор прогресса прокрутки страницы -->
@@ -33,7 +33,7 @@
       <div class="topbar-left">
         <span class="topbar-item">
           <span class="live-dot"></span>
-          <span id="topbarLeftText">г. Бухара · Доставка по всему Узбекистану</span>
+          <span id="topbarLeftText">г. Бухара · Типография и фотоподарки</span>
         </span>
         <span class="topbar-item topbar-hide-sm" style="opacity: 0.85;">
           <i data-lucide="wand-sparkles" style="color: #ff8fb8;"></i>
@@ -88,7 +88,7 @@
           <a href="/" data-route="/" class="nav-link active">Главная</a>
           <a href="/catalog" data-route="/catalog" class="nav-link">Каталог продукции</a>
           <a href="/prices" data-route="/prices" class="nav-link">Прайс-лист</a>
-          <a href="/delivery" data-route="/delivery" class="nav-link">Доставка и Контакты</a>
+          <a href="/delivery" data-route="/delivery" class="nav-link">Контакты</a>
         </nav>
 
         <div class="header-actions">
@@ -147,7 +147,7 @@
       <a href="/" data-route="/" class="mobile-nav-item"><span>Главная страница</span> <i data-lucide="home"></i></a>
       <a href="/catalog" data-route="/catalog" class="mobile-nav-item"><span>Каталог продукции</span> <i data-lucide="layout-grid"></i></a>
       <a href="/prices" data-route="/prices" class="mobile-nav-item"><span>Прайс-лист</span> <i data-lucide="receipt-text"></i></a>
-      <a href="/delivery" data-route="/delivery" class="mobile-nav-item"><span>Доставка и Контакты</span> <i data-lucide="truck"></i></a>
+      <a href="/delivery" data-route="/delivery" class="mobile-nav-item"><span>Контакты</span> <i data-lucide="phone"></i></a>
       <a href="/admin" style="background: #230b16; color: #fff;">
         <span>Админ-панель управления</span>
         <i data-lucide="layout-dashboard" style="color: #ff8fb8;"></i>
@@ -180,7 +180,7 @@
               </h1>
 
               <p class="hero-subtitle" id="heroSubtitleText">
-                Печать визиток, фотокниг, полароидов и подарочных боксов. Доставка по всему Узбекистану.
+                Печать визиток, фотокниг, полароидов и подарочных боксов с индивидуальным дизайном.
               </p>
 
               <div class="hero-cta-row">
@@ -312,7 +312,7 @@
             </button>
             <span class="mp-inf-sep" aria-hidden="true"></span>
             <button type="button" class="mp-inf-item" data-route="/delivery">
-              <i data-lucide="truck"></i><span>Доставка по РУз</span><em>12 областей</em>
+              <i data-lucide="award"></i><span>Премиум-печать</span><em>от 1 шт.</em>
             </button>
             <span class="mp-inf-sep" aria-hidden="true"></span>
           </div>
@@ -338,7 +338,7 @@
             </button>
             <span class="mp-inf-sep"></span>
             <button type="button" class="mp-inf-item" data-route="/delivery" tabindex="-1">
-              <i data-lucide="truck"></i><span>Доставка по РУз</span><em>12 областей</em>
+              <i data-lucide="award"></i><span>Премиум-печать</span><em>от 1 шт.</em>
             </button>
             <span class="mp-inf-sep"></span>
           </div>
@@ -556,7 +556,7 @@
                 <div class="catalog-pdf-banner-copy">
                   <span class="catalog-pdf-pill"><i data-lucide="zap"></i> Онлайн за 5 минут</span>
                   <strong>Цифровые PDF-материалы для печати</strong>
-                  <span>Без ожидания доставки — отправим готовые файлы сразу в ваш Telegram или WhatsApp.</span>
+                  <span>Отправим готовые файлы сразу в ваш Telegram или WhatsApp.</span>
                 </div>
                 <button type="button" class="btn-tg-solid" data-open-custom="Индивидуальный PDF-макет">
                   <i data-lucide="send"></i> Свой PDF-макет
@@ -616,7 +616,7 @@
 
 
   <!-- ========================================================================
-       ДОСТАВКА И КОНТАКТЫ (/delivery) — СТУДИЙНАЯ ВИЗИТКА + БИЛЕТ ДОСТАВКИ
+       КОНТАКТЫ (/delivery) — СТУДИЙНАЯ ВИЗИТКА + КАК ПРОХОДИТ ЗАКАЗ
        ======================================================================== -->
   <main class="page-view" id="page-delivery">
     <section class="section ct-section">
@@ -637,12 +637,12 @@
             </div>
 
             <div class="ct-studio-headline">
-              <h1>Напишите нам — <span class="ct-italic">воплотим идею</span> и доставим в срок</h1>
+              <h1>Напишите нам — <span class="ct-italic">воплотим идею</span> в жизнь</h1>
               <p class="ct-studio-meta">
                 <i data-lucide="map-pin"></i>
                 <strong id="contactCityText">г. Бухара</strong>
                 <span class="ct-meta-sep">·</span>
-                <span id="contactHoursText">Ежедневно 09:00–20:00 · Доставка по Узбекистану</span>
+                <span id="contactHoursText">Ежедневно 09:00–20:00</span>
               </p>
             </div>
 
@@ -681,113 +681,45 @@
             </div>
           </div>
 
-          <!-- ПРАВАЯ ЧАСТЬ: ИНТЕРАКТИВНЫЙ «ТАЛОН ДОСТАВКИ» С ПЕРФОРАЦИЕЙ -->
-          <div class="ct-ticket">
-            <div class="ct-ticket-head">
-              <div>
-                <span class="ct-ticket-kicker"><i data-lucide="compass"></i> Доставка по Узбекистану</span>
-                <h2>Выберите ваш город</h2>
-              </div>
-              <button type="button" class="btn-primary ct-ticket-order-btn" id="orderToSelectedCityBtn">
-                <i data-lucide="shopping-bag"></i> <span>Заказать</span>
-              </button>
+          <!-- ПРАВАЯ ЧАСТЬ: КАК ПРОХОДИТ ЗАКАЗ (4 ШАГА) -->
+          <div class="ct-journey ct-journey-side">
+            <div class="ct-journey-head">
+              <h3>Как проходит заказ</h3>
+              <span>От идеи до готового результата — 4 простых шага</span>
             </div>
-
-            <div class="ct-city-pills" id="deliveryCityPills">
-              <button type="button" class="city-pill active" data-dcity="г. Бухара" data-dtime="День в день (за 1–3 часа по готовности)" data-dservice="Яндекс Доставка / Курьер по Бухаре / Самовывоз">
-                г. Бухара
-              </button>
-              <button type="button" class="city-pill" data-dcity="г. Ташкент и область" data-dtime="1–2 рабочих дня" data-dservice="Экспресс-почта BTS / EMU / Fargo до двери или пункта">
-                Ташкент
-              </button>
-              <button type="button" class="city-pill" data-dcity="Самарканд" data-dtime="1–2 рабочих дня" data-dservice="Экспресс-почта BTS / EMU / UzPost">
-                Самарканд
-              </button>
-              <button type="button" class="city-pill" data-dcity="Навои" data-dtime="1 рабочий день" data-dservice="Быстрая отправка BTS / EMU / Такси-почта">
-                Навои
-              </button>
-              <button type="button" class="city-pill" data-dcity="Кашкадарья (Карши)" data-dtime="1–2 рабочих дня" data-dservice="Почта BTS / EMU / UzPost">
-                Карши
-              </button>
-              <button type="button" class="city-pill" data-dcity="Фергана / Маргилан / Коканд" data-dtime="2–3 рабочих дня" data-dservice="Надёжная упаковка + BTS / EMU / Fargo">
-                Фергана / Коканд
-              </button>
-              <button type="button" class="city-pill" data-dcity="Андижан" data-dtime="2–3 рабочих дня" data-dservice="Надёжная упаковка + BTS / EMU">
-                Андижан
-              </button>
-              <button type="button" class="city-pill" data-dcity="Наманган" data-dtime="2–3 рабочих дня" data-dservice="Надёжная упаковка + BTS / EMU">
-                Наманган
-              </button>
-              <button type="button" class="city-pill" data-dcity="Хорезм (Ургенч / Хива)" data-dtime="1–2 рабочих дня" data-dservice="Экспресс-отправка BTS / EMU">
-                Ургенч / Хива
-              </button>
-              <button type="button" class="city-pill" data-dcity="Каракалпакстан (Нукус)" data-dtime="2–3 рабочих дня" data-dservice="Бережная упаковка + BTS / EMU">
-                Нукус
-              </button>
-              <button type="button" class="city-pill" data-dcity="Только онлайн (PDF формат)" data-dtime="За 5 минут после оплаты!" data-dservice="Мгновенная отправка файлов в Telegram или WhatsApp">
-                Онлайн (PDF)
-              </button>
-            </div>
-
-            <div class="ct-ticket-perf" aria-hidden="true"></div>
-
-            <div class="ct-ticket-result" id="deliveryCityResultBox">
-              <div class="ct-res-box">
-                <span class="ct-res-ico"><i data-lucide="clock"></i></span>
-                <div class="ct-res-copy">
-                  <span>Срок доставки</span>
-                  <strong id="dCityTimeText">День в день (за 1–3 часа по готовности)</strong>
+            <div class="ct-journey-grid ct-journey-2x2">
+              <div class="ct-step">
+                <div class="ct-step-top">
+                  <span class="ct-step-num">01</span>
+                  <span class="ct-step-ico"><i data-lucide="layout-grid"></i></span>
                 </div>
+                <strong>Выбираете товар</strong>
+                <p>В каталоге или пишете нам свою идею</p>
               </div>
-              <div class="ct-res-box">
-                <span class="ct-res-ico"><i data-lucide="truck"></i></span>
-                <div class="ct-res-copy">
-                  <span>Способ получения</span>
-                  <strong id="dCityServiceText">Яндекс Доставка / Курьер по Бухаре / Самовывоз</strong>
+              <div class="ct-step">
+                <div class="ct-step-top">
+                  <span class="ct-step-num">02</span>
+                  <span class="ct-step-ico"><i data-lucide="image-plus"></i></span>
                 </div>
+                <strong>Присылаете фото</strong>
+                <p>В Telegram без потери качества</p>
               </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- НИЖНИЙ БЛОК: КАК ПРОХОДИТ ЗАКАЗ (4 ШАГА) -->
-        <div class="ct-journey">
-          <div class="ct-journey-head">
-            <h3>Как проходит заказ</h3>
-            <span>От идеи до готового подарка — 4 простых шага</span>
-          </div>
-          <div class="ct-journey-grid">
-            <div class="ct-step">
-              <div class="ct-step-top">
-                <span class="ct-step-num">01</span>
-                <span class="ct-step-ico"><i data-lucide="layout-grid"></i></span>
+              <div class="ct-step">
+                <div class="ct-step-top">
+                  <span class="ct-step-num">03</span>
+                  <span class="ct-step-ico"><i data-lucide="sparkles"></i></span>
+                </div>
+                <strong>Согласуем макет</strong>
+                <p>Показываем превью перед печатью</p>
               </div>
-              <strong>Выбираете товар</strong>
-              <p>В каталоге или пишете нам свою идею</p>
-            </div>
-            <div class="ct-step">
-              <div class="ct-step-top">
-                <span class="ct-step-num">02</span>
-                <span class="ct-step-ico"><i data-lucide="image-plus"></i></span>
+              <div class="ct-step">
+                <div class="ct-step-top">
+                  <span class="ct-step-num">04</span>
+                  <span class="ct-step-ico"><i data-lucide="package-check"></i></span>
+                </div>
+                <strong>Готовый заказ</strong>
+                <p>Аккуратная упаковка или мгновенный PDF</p>
               </div>
-              <strong>Присылаете фото</strong>
-              <p>В Telegram без потери качества</p>
-            </div>
-            <div class="ct-step">
-              <div class="ct-step-top">
-                <span class="ct-step-num">03</span>
-                <span class="ct-step-ico"><i data-lucide="sparkles"></i></span>
-              </div>
-              <strong>Согласуем макет</strong>
-              <p>Показываем превью перед печатью</p>
-            </div>
-            <div class="ct-step">
-              <div class="ct-step-top">
-                <span class="ct-step-num">04</span>
-                <span class="ct-step-ico"><i data-lucide="package-check"></i></span>
-              </div>
-              <strong>Получаете заказ</strong>
-              <p>Курьер, почта или мгновенный PDF</p>
             </div>
           </div>
         </div>
@@ -830,7 +762,7 @@
             <a href="/" data-route="/">Главная страница</a>
             <a href="/catalog" data-route="/catalog">Каталог продукции</a>
             <a href="/prices" data-route="/prices">Прайс-лист на услуги</a>
-            <a href="/delivery" data-route="/delivery">Доставка и Контакты</a>
+            <a href="/delivery" data-route="/delivery">Контакты</a>
           </div>
         </div>
 
@@ -840,7 +772,7 @@
             <a id="footerWa" href="https://wa.me/998930005338" target="_blank" rel="noopener">WhatsApp: +998 93 000 53 38</a>
             <a id="footerTg" href="https://t.me/memoryprint_uz" target="_blank" rel="noopener">Telegram: @memoryprint_uz</a>
             <a id="footerIg" href="https://instagram.com/memoryprint_uz" target="_blank" rel="noopener">Instagram: @memoryprint_uz</a>
-            <span>г. Бухара · Доставка по всему Узбекистану</span>
+            <span>г. Бухара · Memory Print</span>
           </div>
         </div>
       </div>
@@ -923,7 +855,7 @@
       <span>Прайс</span>
     </a>
     <a href="/delivery" data-route="/delivery" class="tabbar-item">
-      <i data-lucide="truck"></i>
+      <i data-lucide="phone"></i>
       <span>Контакты</span>
     </a>
   </nav>
@@ -987,7 +919,7 @@
 
           <!-- Шаг 3 -->
           <section class="co-card">
-            <div class="co-step"><span class="co-step-num">3</span><strong id="checkoutStep2Label">Как получить</strong></div>
+            <div class="co-step"><span class="co-step-num">3</span><strong id="checkoutStep2Label">Детали заказа</strong></div>
 
             <!-- Особый блок цифрового получения для PDF-заказов -->
             <div class="co-pdf-panel" id="pdfCheckoutPanel" style="display: none;">
@@ -995,7 +927,7 @@
                 <i data-lucide="zap"></i>
                 <div>
                   <strong>Электронная отправка PDF за 5 минут</strong>
-                  <span id="pdfCheckoutDesc">Доставка курьером не нужна — отправим готовые файлы сразу в мессенджер.</span>
+                  <span id="pdfCheckoutDesc">Отправим готовые файлы сразу в ваш мессенджер.</span>
                 </div>
               </div>
 
@@ -1091,6 +1023,6 @@
   <script src="/vendor/lucide/lucide.min.js"></script>
   <script src="/vendor/swiper/swiper-bundle.min.js"></script>
   <script src="/vendor/confetti/confetti.browser.js"></script>
-  <script src="/js/app.js"></script>
+  <script src="/js/app.js?v=10"></script>
 </body>
 </html>
