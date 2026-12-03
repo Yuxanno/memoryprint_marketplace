@@ -81,6 +81,7 @@ function showToast(msg) {
 // ==================== MULTI-PAGE ROUTER ====================
 function normalizeRoute(pathname) {
   const p = String(pathname || '/').replace(/\/+$/, '') || '/';
+  if (/^\/product\/[^/]+$/i.test(p)) return p;
   if (p === '/catalog' || p === '/pdf') return '/catalog';
   if (p === '/prices') return '/prices';
   if (p === '/delivery' || p === '/contacts') return '/delivery';
@@ -148,17 +149,22 @@ function navigateTo(path, options = {}) {
     window.history.pushState({}, '', cleanRoute);
   }
 
+  const prodMatch = /^\/product\/([^/]+)$/i.exec(cleanRoute);
   const pageMap = {
     '/': 'page-home',
     '/catalog': 'page-catalog',
     '/prices': 'page-prices',
     '/delivery': 'page-delivery'
   };
-  const targetId = pageMap[cleanRoute] || 'page-home';
+  const targetId = prodMatch ? 'page-product' : pageMap[cleanRoute] || 'page-home';
 
   document.querySelectorAll('.page-view').forEach((v) => {
     v.classList.toggle('active', v.id === targetId);
   });
+
+  if (prodMatch) {
+    renderProductDetailPage(decodeURIComponent(prodMatch[1]));
+  }
 
   syncMobileTabbarHighlight();
 
@@ -229,6 +235,8 @@ function applyBootstrapPayload(data) {
   renderBannersSwiper();
   renderSheetsSwiper();
   renderPriceList();
+  const pm = /^\/product\/([^/]+)$/i.exec(state.currentPage || '');
+  if (pm) renderProductDetailPage(decodeURIComponent(pm[1]));
   refreshIcons();
 }
 
@@ -1340,7 +1348,344 @@ function renderSheetsSwiper() {
 }
 
 // ==================== PRODUCT QUICK-VIEW MODAL ====================
+// ==================== PRODUCT DETAIL PAGE (/product/:id) В СТИЛЕ UZUM MARKET ====================
 function openQuickView(productId) {
+  const p = state.products.find((x) => String(x._id) === String(productId) || String(x.slug) === String(productId));
+  if (!p) return;
+  navigateTo(`/product/${encodeURIComponent(String(p._id))}`);
+}
+
+function renderProductDetailPage(idOrSlug) {
+  const root = document.getElementById('productDetailRoot');
+  if (!root) return;
+
+  if (!state.products || state.products.length === 0) {
+    root.innerHTML = `<div class="pd-loading">Загрузка товара…</div>`;
+    return;
+  }
+
+  const p = state.products.find(
+    (x) => String(x._id) === String(idOrSlug) || String(x.slug) === String(idOrSlug)
+  );
+  if (!p) {
+    root.innerHTML = `
+      <div class="pd-not-found">
+        <h2>Товар не найден</h2>
+        <p>Возможно, он был снят с публикации или ссылка устарела.</p>
+        <button type="button" class="btn-primary" data-route="/catalog">Перейти в каталог</button>
+      </div>`;
+    refreshIcons();
+    return;
+  }
+
+  const pid = String(p._id);
+  const photos = getProductPhotos(p);
+  const variants = Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : null;
+  let activePhotoIdx = Number(state.pdPhotoIdx?.[pid] || 0);
+  if (activePhotoIdx >= photos.length) activePhotoIdx = 0;
+
+  let chosenVarIdx = Number(state.selectedVariants[pid] || 0);
+  if (!variants || chosenVarIdx >= variants.length) chosenVarIdx = 0;
+
+  const chosenVar = variants ? variants[chosenVarIdx] : null;
+  const activePrice = chosenVar ? Number(chosenVar.price) || 0 : Number(p.price) || 0;
+  const activePriceLabel = chosenVar ? formatPrice(activePrice) : p.priceLabel || formatPrice(activePrice);
+  const activeVariantLabel = chosenVar ? chosenVar.label : '';
+  const inCartQty = getProductCartQty(pid, activeVariantLabel);
+  const isFav = state.favorites.includes(pid);
+  const catObj = state.categories.find((c) => c.slug === p.categorySlug);
+  const catName = p.categoryName || catObj?.name || 'Каталог';
+  const theme = escapeHtml(p.themeColor || 'pink');
+
+  const related = state.products
+    .filter((x) => String(x._id) !== pid)
+    .sort((a, b) => Number(b.categorySlug === p.categorySlug) - Number(a.categorySlug === p.categorySlug))
+    .slice(0, 4);
+
+  const mainPhotoUrl = photos[activePhotoIdx] || '';
+
+  root.innerHTML = `
+    <div class="pd-topbar">
+      <div class="pd-crumbs">
+        <button type="button" class="pd-back-btn" id="pdBackBtn">
+          <i data-lucide="arrow-left"></i> <span>Назад</span>
+        </button>
+        <nav class="pd-breadcrumbs" aria-label="Навигация">
+          <a href="/" data-route="/">Главная</a>
+          <i data-lucide="chevron-right"></i>
+          <a href="/catalog" data-pd-cat="${escapeHtml(p.categorySlug || 'all')}">${escapeHtml(catName)}</a>
+          <i data-lucide="chevron-right"></i>
+          <span>${escapeHtml(p.title)}</span>
+        </nav>
+      </div>
+
+      <div class="pd-top-actions">
+        <button type="button" class="pd-act-pill" id="pdShareBtn" title="Скопировать ссылку">
+          <i data-lucide="share-2"></i> <span>Поделиться</span>
+        </button>
+        <button type="button" class="pd-act-pill ${isFav ? 'active' : ''}" data-toggle-fav="${escapeHtml(pid)}" title="В избранное">
+          <i data-lucide="heart"></i> <span>${isFav ? 'В избранном' : 'В избранное'}</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="pd-main-grid">
+      <!-- ГАЛЕРЕЯ ФОТО (КАК В UZUM MARKET) -->
+      <div class="pd-gallery ${photos.length > 1 ? 'has-thumbs' : ''}">
+        ${
+          photos.length > 1
+            ? `<div class="pd-thumbs" id="pdThumbs">
+                ${photos
+                  .map(
+                    (url, idx) => `
+                  <button type="button" class="pd-thumb ${idx === activePhotoIdx ? 'active' : ''}" data-pd-photo="${idx}">
+                    <img src="${escapeHtml(url)}" alt="Фото ${idx + 1}" loading="lazy" />
+                  </button>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+
+        <div class="pd-stage theme-${theme} ${photos.length ? 'has-photo' : ''}" id="pdPhotoStage">
+          ${p.badge ? `<span class="pd-badge">${escapeHtml(p.badge)}</span>` : ''}
+          ${
+            photos.length > 1
+              ? `<span class="pd-counter">${activePhotoIdx + 1} / ${photos.length}</span>`
+              : ''
+          }
+          ${
+            mainPhotoUrl
+              ? `<img src="${escapeHtml(mainPhotoUrl)}" alt="${escapeHtml(p.title)}" class="pd-main-img" id="pdMainImg" />
+                 <button type="button" class="pd-zoom-btn" data-lightbox-src="${escapeHtml(mainPhotoUrl)}" data-lightbox-title="${escapeHtml(p.title)}" title="Увеличить">
+                   <i data-lucide="zoom-in"></i>
+                 </button>`
+              : `<div class="pd-placeholder-ico"><i data-lucide="${escapeHtml(p.icon || 'camera')}"></i></div>`
+          }
+          ${
+            photos.length > 1
+              ? `<button type="button" class="pd-nav-arr prev" id="pdPrevPhoto" aria-label="Предыдущее фото"><i data-lucide="chevron-left"></i></button>
+                 <button type="button" class="pd-nav-arr next" id="pdNextPhoto" aria-label="Следующее фото"><i data-lucide="chevron-right"></i></button>`
+              : ''
+          }
+        </div>
+      </div>
+
+      <!-- ПРАВАЯ КОЛОНКА: ИНФО + КАРТОЧКА ПОКУПКИ -->
+      <div class="pd-side">
+        <div class="pd-head-block">
+          <a href="/catalog" class="pd-cat-chip" data-pd-cat="${escapeHtml(p.categorySlug || 'all')}">
+            <i data-lucide="${escapeHtml(catObj?.icon || p.icon || 'sparkles')}"></i>
+            <span>${escapeHtml(catName)}</span>
+          </a>
+          <h1 class="pd-title">${escapeHtml(p.title)}</h1>
+        </div>
+
+        <div class="pd-buy-card">
+          <div class="pd-price-row">
+            <div>
+              <span class="pd-price-kicker">Цена</span>
+              <div class="pd-price-val" id="pdPriceVal">${escapeHtml(activePriceLabel)}</div>
+            </div>
+            ${
+              p.isPdf
+                ? `<span class="pd-delivery-badge pdf"><i data-lucide="zap"></i> PDF за 5 мин</span>`
+                : `<span class="pd-delivery-badge"><i data-lucide="truck"></i> Доставка по РУз</span>`
+            }
+          </div>
+
+          ${
+            variants
+              ? `<div class="pd-variants-block">
+                  <span class="pd-block-label">Выберите вариант:</span>
+                  <div class="pd-variants-chips" id="pdVariantsChips">
+                    ${variants
+                      .map(
+                        (v, idx) => `
+                      <button type="button" class="pd-var-chip ${idx === chosenVarIdx ? 'active' : ''}" data-pd-var="${idx}">
+                        <strong>${escapeHtml(v.label)}</strong>
+                        <span>${formatPrice(v.price)}</span>
+                      </button>`
+                      )
+                      .join('')}
+                  </div>
+                </div>`
+              : ''
+          }
+
+          <div class="pd-cta-stack">
+            ${
+              inCartQty > 0
+                ? `<div class="pd-in-cart-row">
+                    <div class="pd-stepper">
+                      <button type="button" class="pd-step-btn" id="pdStepDec" aria-label="Уменьшить">−</button>
+                      <span class="pd-step-qty">${inCartQty} шт.</span>
+                      <button type="button" class="pd-step-btn" id="pdStepInc" aria-label="Увеличить">+</button>
+                    </div>
+                    <button type="button" class="btn-primary pd-checkout-btn" id="pdOpenCartBtn">
+                      <i data-lucide="shopping-bag"></i> Оформить заказ
+                    </button>
+                  </div>`
+                : `<button type="button" class="btn-primary pd-add-main-btn" id="pdAddToCartBtn">
+                    <i data-lucide="shopping-bag"></i> Добавить в заказ
+                  </button>`
+            }
+
+            <button type="button" class="btn-tg-solid pd-custom-btn" data-open-custom="${escapeHtml(p.title)}">
+              <i data-lucide="sparkles"></i> Заказать со своим дизайном
+            </button>
+          </div>
+
+          <div class="pd-perks">
+            <div class="pd-perk"><i data-lucide="check-circle-2"></i><span>Печать от 1 шт.</span></div>
+            <div class="pd-perk"><i data-lucide="palette"></i><span>Макет перед печатью</span></div>
+            <div class="pd-perk"><i data-lucide="gift"></i><span>Бережная упаковка</span></div>
+          </div>
+        </div>
+
+        ${
+          p.description || (Array.isArray(p.features) && p.features.length)
+            ? `<div class="pd-desc-card">
+                <h3>О товаре</h3>
+                ${p.description ? `<p class="pd-desc-text">${escapeHtml(p.description)}</p>` : ''}
+                ${
+                  Array.isArray(p.features) && p.features.length
+                    ? `<ul class="pd-features-list">
+                        ${p.features.map((f) => `<li><i data-lucide="check"></i> <span>${escapeHtml(f)}</span></li>`).join('')}
+                      </ul>`
+                    : ''
+                }
+              </div>`
+            : ''
+        }
+      </div>
+    </div>
+
+    ${
+      related.length > 0
+        ? `<div class="pd-related">
+            <div class="pd-related-head">
+              <h2>Похожие товары</h2>
+              <a href="/catalog" data-route="/catalog" class="pd-related-all">Весь каталог →</a>
+            </div>
+            <div class="products-grid">${related.map((item) => buildProductCardHtml(item, 'pd')).join('')}</div>
+          </div>`
+        : ''
+    }
+
+    <!-- МОБИЛЬНАЯ ЗАКРЕПЛЁННАЯ ПАНЕЛЬ ПОКУПКИ ВНИЗУ (КАК В UZUM) -->
+    <div class="pd-mobile-dock">
+      <div class="pd-dock-price">
+        <span>Цена</span>
+        <strong>${escapeHtml(activePriceLabel)}</strong>
+      </div>
+      ${
+        inCartQty > 0
+          ? `<div class="pd-dock-in">
+              <div class="pd-stepper compact">
+                <button type="button" class="pd-step-btn" id="pdMobDec">−</button>
+                <span class="pd-step-qty">${inCartQty}</span>
+                <button type="button" class="pd-step-btn" id="pdMobInc">+</button>
+              </div>
+              <button type="button" class="btn-primary pd-dock-go" id="pdMobCart">Заказ</button>
+            </div>`
+          : `<button type="button" class="btn-primary pd-dock-add" id="pdMobAdd">
+              <i data-lucide="shopping-bag"></i> В заказ
+            </button>`
+      }
+    </div>
+  `;
+
+  // Обработчики страницы товара
+  const setPhoto = (idx) => {
+    if (!photos.length) return;
+    const next = (idx + photos.length) % photos.length;
+    state.pdPhotoIdx = state.pdPhotoIdx || {};
+    state.pdPhotoIdx[pid] = next;
+    renderProductDetailPage(pid);
+  };
+
+  root.querySelector('#pdBackBtn')?.addEventListener('click', () => {
+    if (window.history.length > 1) window.history.back();
+    else navigateTo('/catalog');
+  });
+
+  root.querySelector('#pdShareBtn')?.addEventListener('click', () => {
+    const url = window.location.href;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(url).then(() => showToast('Ссылка на товар скопирована')).catch(() => {});
+    }
+  });
+
+  root.querySelectorAll('[data-pd-cat]').forEach((link) => {
+    link.addEventListener('click', (e) => {
+      e.preventDefault();
+      state.activeCategory = link.dataset.pdCat || 'all';
+      state.onlyFavorites = false;
+      renderCategories();
+      renderProducts();
+      navigateTo('/catalog');
+    });
+  });
+
+  root.querySelectorAll('[data-pd-photo]').forEach((btn) => {
+    btn.addEventListener('click', () => setPhoto(Number(btn.dataset.pdPhoto)));
+  });
+  root.querySelector('#pdPrevPhoto')?.addEventListener('click', () => setPhoto(activePhotoIdx - 1));
+  root.querySelector('#pdNextPhoto')?.addEventListener('click', () => setPhoto(activePhotoIdx + 1));
+
+  // Свайп фото пальцем на телефоне
+  const stageEl = root.querySelector('#pdPhotoStage');
+  if (stageEl && photos.length > 1) {
+    let touchX = 0;
+    stageEl.addEventListener('touchstart', (e) => {
+      touchX = e.changedTouches?.[0]?.clientX || 0;
+    }, { passive: true });
+    stageEl.addEventListener('touchend', (e) => {
+      const dx = (e.changedTouches?.[0]?.clientX || 0) - touchX;
+      if (Math.abs(dx) > 42) setPhoto(dx < 0 ? activePhotoIdx + 1 : activePhotoIdx - 1);
+    }, { passive: true });
+  }
+
+  root.querySelectorAll('[data-pd-var]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.selectedVariants[pid] = Number(btn.dataset.pdVar) || 0;
+      renderProductDetailPage(pid);
+    });
+  });
+
+  const addOne = () => {
+    pushCartItem(pid, p.title, activeVariantLabel, activePrice, 1, Boolean(p.isCustomOnly), Boolean(p.isPdf));
+    renderProductDetailPage(pid);
+  };
+  const stepQty = (delta) => {
+    const key = `${pid}::${activeVariantLabel}`;
+    const idx = state.cart.findIndex((c) => c.key === key);
+    if (idx < 0 && delta > 0) {
+      addOne();
+      return;
+    }
+    if (idx >= 0) {
+      state.cart[idx].qty += delta;
+      if (state.cart[idx].qty <= 0) state.cart.splice(idx, 1);
+      saveCart();
+      renderProductDetailPage(pid);
+    }
+  };
+
+  root.querySelector('#pdAddToCartBtn')?.addEventListener('click', addOne);
+  root.querySelector('#pdMobAdd')?.addEventListener('click', addOne);
+  root.querySelector('#pdStepInc')?.addEventListener('click', () => stepQty(1));
+  root.querySelector('#pdStepDec')?.addEventListener('click', () => stepQty(-1));
+  root.querySelector('#pdMobInc')?.addEventListener('click', () => stepQty(1));
+  root.querySelector('#pdMobDec')?.addEventListener('click', () => stepQty(-1));
+  root.querySelector('#pdOpenCartBtn')?.addEventListener('click', () => openCartModal());
+  root.querySelector('#pdMobCart')?.addEventListener('click', () => openCartModal());
+
+  refreshIcons();
+}
+
+function _legacyQuickViewRemoved(productId) {
   const p = state.products.find((x) => String(x._id) === String(productId));
   if (!p) return;
 

@@ -2203,3 +2203,732 @@ body.modal-open {
     max-width: calc(100vw - 24px);
   }
 }
+
+/* ==========================================================================
+   СТРАНИЦА ТОВАРА (/product/:id) — В СТИЛЕ UZUM MARKET + MEMORY PRINT
+   ========================================================================== */
+.pd-section {
+  padding-top: 18px;
+  padding-bottom: 56px;
+}
+
+.pd-loading,
+.pd-not-found {
+  background: #ffffff;
+  border-radius: 24px;
+  padding: 44px 20px;
+  text-align: center;
+  border: 1.5px dashed var(--rose-200);
+}
+.pd-not-found h2 {
+  font-family: var(--font-display);
+  margin: 0 0 8px;
+}
+.pd-not-found p {
+  color: var(--ink-600);
+  margin: 0 0 18px;
+}
+
+/* Верхняя панель: Назад + хлебные крошки + Поделиться / Избранное */
+.pd-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.pd-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pd-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px solid #efd3de;
+  background: #ffffff;
+  color: var(--ink-950);
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.16s ease, color 0.16s ease;
+}
+.pd-back-btn:hover {
+  border-color: var(--rose-500);
+  color: var(--rose-600);
+}
+.pd-back-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.pd-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--ink-500);
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+}
+.pd-breadcrumbs a {
+  color: var(--ink-500);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.pd-breadcrumbs a:hover {
+  color: var(--rose-600);
+}
+.pd-breadcrumbs svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  opacity: 0.55;
+}
+.pd-breadcrumbs > span {
+  color: var(--ink-950);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pd-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pd-act-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1px solid #efd3de;
+  background: #ffffff;
+  color: var(--ink-700);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.pd-act-pill svg {
+  width: 15px;
+  height: 15px;
+}
+.pd-act-pill:hover,
+.pd-act-pill.active {
+  border-color: var(--rose-500);
+  color: var(--rose-600);
+  background: #fff3f8;
+}
+.pd-act-pill.active svg {
+  fill: var(--rose-500);
+}
+
+/* Основная 2-колоночная сетка в стиле Uzum Market */
+.pd-main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: 24px;
+  align-items: start;
+}
+
+/* Галерея фото */
+.pd-gallery {
+  position: sticky;
+  top: 86px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+.pd-gallery.has-thumbs {
+  grid-template-columns: 78px minmax(0, 1fr);
+  align-items: start;
+}
+
+.pd-thumbs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 500px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.pd-thumbs::-webkit-scrollbar {
+  display: none;
+}
+
+.pd-thumb {
+  width: 78px;
+  height: 78px;
+  padding: 2px;
+  border-radius: 14px;
+  border: 2px solid transparent;
+  background: #ffffff;
+  cursor: pointer;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(90, 20, 48, 0.06);
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+.pd-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 10px;
+  display: block;
+}
+.pd-thumb:hover {
+  border-color: var(--rose-300);
+}
+.pd-thumb.active {
+  border-color: var(--rose-500);
+  transform: scale(1.02);
+}
+
+.pd-stage {
+  position: relative;
+  border-radius: 26px;
+  background: #ffffff;
+  border: 1px solid rgba(235, 190, 207, 0.7);
+  box-shadow: 0 18px 46px rgba(95, 22, 50, 0.08);
+  aspect-ratio: 4 / 4.2;
+  max-height: 540px;
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pd-main-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.pd-placeholder-ico {
+  width: 86px;
+  height: 86px;
+  border-radius: 24px;
+  background: #fff3f8;
+  color: var(--rose-500);
+  display: grid;
+  place-items: center;
+}
+.pd-placeholder-ico svg {
+  width: 40px;
+  height: 40px;
+}
+
+.pd-badge {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 3;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--rose-600);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  box-shadow: 0 6px 16px rgba(45, 10, 25, 0.12);
+}
+
+.pd-counter {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  z-index: 3;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(34, 10, 21, 0.72);
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.pd-zoom-btn {
+  position: absolute;
+  bottom: 14px;
+  right: 14px;
+  z-index: 3;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--ink-950);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(45, 10, 25, 0.14);
+}
+.pd-zoom-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.pd-nav-arr {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(235, 190, 207, 0.8);
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--ink-950);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(45, 10, 25, 0.14);
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+.pd-nav-arr:hover {
+  background: #ffffff;
+  color: var(--rose-600);
+}
+.pd-nav-arr.prev {
+  left: 12px;
+}
+.pd-nav-arr.next {
+  right: 12px;
+}
+.pd-nav-arr svg {
+  width: 19px;
+  height: 19px;
+}
+
+/* Правая колонка: Заголовок, блок покупки, описание */
+.pd-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.pd-cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--rose-100);
+  color: var(--rose-600);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 800;
+  text-decoration: none;
+  margin-bottom: 10px;
+}
+.pd-cat-chip svg {
+  width: 13px;
+  height: 13px;
+}
+
+.pd-title {
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2.5vw, 30px);
+  font-weight: 900;
+  line-height: 1.18;
+  margin: 0;
+  color: var(--ink-950);
+}
+
+.pd-buy-card {
+  background: #ffffff;
+  border-radius: 24px;
+  padding: 20px 22px;
+  border: 1px solid rgba(235, 190, 207, 0.78);
+  box-shadow: 0 16px 40px rgba(95, 22, 50, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pd-price-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pd-price-kicker {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-500);
+  margin-bottom: 2px;
+}
+.pd-price-val {
+  font-family: var(--font-display);
+  font-size: clamp(24px, 2.6vw, 31px);
+  font-weight: 900;
+  color: var(--rose-600);
+  line-height: 1.1;
+}
+
+.pd-delivery-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: #fff5f9;
+  border: 1px solid #f2d5e2;
+  color: var(--ink-700);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.pd-delivery-badge svg {
+  width: 14px;
+  height: 14px;
+  color: var(--rose-500);
+}
+.pd-delivery-badge.pdf {
+  background: #f0f9ff;
+  border-color: #bae6fd;
+  color: #0369a1;
+}
+.pd-delivery-badge.pdf svg {
+  color: #0284c7;
+}
+
+.pd-block-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-600);
+  margin-bottom: 8px;
+}
+
+.pd-variants-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pd-var-chip {
+  border: 1.5px solid #eccfd9;
+  background: #fffafc;
+  color: var(--ink-950);
+  border-radius: 13px;
+  padding: 8px 13px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  transition: all 0.16s ease;
+}
+.pd-var-chip strong {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 800;
+}
+.pd-var-chip span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-500);
+}
+.pd-var-chip:hover {
+  border-color: var(--rose-400);
+}
+.pd-var-chip.active {
+  background: linear-gradient(135deg, #ea5082, #c82d60);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 8px 18px rgba(229, 72, 123, 0.28);
+}
+.pd-var-chip.active span {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.pd-cta-stack {
+  display: grid;
+  gap: 9px;
+}
+
+.pd-add-main-btn,
+.pd-custom-btn {
+  width: 100%;
+  padding: 13px 16px !important;
+  font-size: 14px !important;
+  justify-content: center;
+}
+
+.pd-in-cart-row {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 9px;
+}
+
+.pd-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-radius: 14px;
+  border: 1.5px solid var(--rose-300);
+  background: #fff5f9;
+  padding: 4px 6px;
+}
+.pd-step-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: none;
+  background: #ffffff;
+  color: var(--rose-600);
+  font-size: 18px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(180, 45, 92, 0.1);
+}
+.pd-step-qty {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 900;
+  color: var(--ink-950);
+}
+.pd-checkout-btn {
+  width: 100%;
+  padding: 12px 14px !important;
+  font-size: 13.5px !important;
+  justify-content: center;
+}
+
+.pd-perks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px dashed #efd5e0;
+}
+.pd-perk {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-700);
+}
+.pd-perk svg {
+  width: 15px;
+  height: 15px;
+  color: var(--rose-500);
+  flex-shrink: 0;
+}
+
+.pd-desc-card {
+  background: #ffffff;
+  border-radius: 22px;
+  padding: 18px 22px;
+  border: 1px solid rgba(235, 190, 207, 0.65);
+}
+.pd-desc-card h3 {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 900;
+  margin: 0 0 8px;
+  color: var(--ink-950);
+}
+.pd-desc-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.58;
+  color: var(--ink-700);
+  white-space: pre-line;
+}
+.pd-features-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 7px;
+}
+.pd-features-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-700);
+}
+.pd-features-list svg {
+  width: 15px;
+  height: 15px;
+  color: #16a34a;
+  flex-shrink: 0;
+}
+
+/* Похожие товары */
+.pd-related {
+  margin-top: 34px;
+}
+.pd-related-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.pd-related-head h2 {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 900;
+  margin: 0;
+}
+.pd-related-all {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--rose-600);
+  text-decoration: none;
+}
+
+/* Мобильный закреплённый док покупки */
+.pd-mobile-dock {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .pd-main-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .pd-gallery {
+    position: static;
+  }
+  .pd-gallery.has-thumbs {
+    grid-template-columns: 1fr;
+  }
+  .pd-thumbs {
+    order: 2;
+    flex-direction: row;
+    overflow-x: auto;
+    max-height: none;
+    padding-bottom: 2px;
+  }
+  .pd-thumb {
+    width: 64px;
+    height: 64px;
+  }
+  .pd-stage {
+    order: 1;
+    max-height: 440px;
+  }
+}
+
+@media (max-width: 640px) {
+  .pd-section {
+    padding-top: 10px;
+    padding-bottom: 92px;
+  }
+  .pd-breadcrumbs {
+    display: none;
+  }
+  .pd-act-pill span {
+    display: none;
+  }
+  .pd-act-pill {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  .pd-stage {
+    border-radius: 20px;
+    aspect-ratio: 1 / 1;
+    max-height: 390px;
+  }
+  .pd-title {
+    font-size: 20px;
+  }
+  .pd-buy-card {
+    padding: 15px;
+    border-radius: 20px;
+    gap: 13px;
+  }
+  .pd-perks {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .pd-desc-card {
+    padding: 15px;
+    border-radius: 18px;
+  }
+  .pd-mobile-dock {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    z-index: 95;
+    background: rgba(255, 255, 255, 0.97);
+    backdrop-filter: blur(16px);
+    border: 1.5px solid #eccfd9;
+    border-radius: 18px;
+    padding: 9px 12px;
+    box-shadow: 0 12px 32px rgba(45, 10, 25, 0.16);
+  }
+  .pd-dock-price span {
+    display: block;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--ink-500);
+  }
+  .pd-dock-price strong {
+    font-family: var(--font-display);
+    font-size: 15.5px;
+    font-weight: 900;
+    color: var(--rose-600);
+  }
+  .pd-dock-add {
+    padding: 10px 18px !important;
+    font-size: 13px !important;
+  }
+  .pd-dock-in {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .pd-stepper.compact {
+    padding: 2px 4px;
+    gap: 6px;
+  }
+  .pd-stepper.compact .pd-step-btn {
+    width: 28px;
+    height: 28px;
+    font-size: 15px;
+  }
+  .pd-dock-go {
+    padding: 8px 13px !important;
+    font-size: 12.5px !important;
+  }
+}

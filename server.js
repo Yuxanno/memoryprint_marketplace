@@ -65,7 +65,7 @@ app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
 app.use('/catalog', express.static(path.join(__dirname, 'public', 'catalog'), { maxAge: '7d' }));
 
 // Dedicated clean page routes (placed before static so /catalog serves the Catalog page while /catalog/*.jpg serves images)
-app.get(['/', '/catalog', '/pdf', '/prices', '/delivery', '/contacts'], (_req, res) => {
+app.get(['/', '/catalog', '/pdf', '/prices', '/delivery', '/contacts', '/product/:id'], (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });

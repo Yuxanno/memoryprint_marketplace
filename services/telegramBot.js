@@ -162,6 +162,76 @@ function tgUploadPhoto(chatId, filePath, fields = {}) {
   });
 }
 
+function tgUploadMediaGroup(chatId, photos) {
+  return new Promise((resolve, reject) => {
+    if (!BOT_TOKEN || !Array.isArray(photos) || photos.length === 0) {
+      return resolve({ ok: false, skipped: true });
+    }
+    const valid = photos.filter((p) => p && p.path && fs.existsSync(p.path)).slice(0, 10);
+    if (!valid.length) return resolve({ ok: false, skipped: true });
+
+    const boundary = `----MPBotAlbum${Date.now().toString(16)}`;
+    const chunks = [];
+    const pushStr = (s) => chunks.push(Buffer.from(s, 'utf8'));
+
+    const mediaArr = valid.map((p, idx) => ({
+      type: 'photo',
+      media: `attach://photo${idx}`,
+      ...(idx === 0 && p.caption ? { caption: p.caption, parse_mode: 'HTML' } : {})
+    }));
+
+    pushStr(`--${boundary}\r\n`);
+    pushStr(`Content-Disposition: form-data; name="chat_id"\r\n\r\n${chatId}\r\n`);
+    pushStr(`--${boundary}\r\n`);
+    pushStr(`Content-Disposition: form-data; name="media"\r\n\r\n${JSON.stringify(mediaArr)}\r\n`);
+
+    valid.forEach((p, idx) => {
+      const fileName = path.basename(p.path);
+      const ext = path.extname(fileName).toLowerCase();
+      const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+      const fileBuf = fs.readFileSync(p.path);
+      pushStr(`--${boundary}\r\n`);
+      pushStr(`Content-Disposition: form-data; name="photo${idx}"; filename="${fileName}"\r\n`);
+      pushStr(`Content-Type: ${mime}\r\n\r\n`);
+      chunks.push(fileBuf);
+      pushStr('\r\n');
+    });
+
+    pushStr(`--${boundary}--\r\n`);
+    const body = Buffer.concat(chunks);
+
+    const req = https.request(
+      {
+        hostname: 'api.telegram.org',
+        path: `/bot${BOT_TOKEN}/sendMediaGroup`,
+        method: 'POST',
+        headers: {
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          'Content-Length': body.length
+        },
+        timeout: 30000
+      },
+      (res) => {
+        let raw = '';
+        res.on('data', (chunk) => {
+          raw += chunk;
+        });
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(raw));
+          } catch {
+            resolve({ ok: false, raw });
+          }
+        });
+      }
+    );
+    req.on('error', reject);
+    req.on('timeout', () => req.destroy(new Error('Telegram album upload timeout')));
+    req.write(body);
+    req.end();
+  });
+}
+
 function resolveLocalImagePath(relUrl) {
   if (!relUrl || typeof relUrl !== 'string') return '';
   const cleaned = decodeURIComponent(relUrl.split('?')[0]).replace(/^\/+/, '');
@@ -222,7 +292,7 @@ function buildOrderMessage(order, productMap) {
       const titleSafe = escapeHtml(it.title);
       const titleHtml =
         SITE_URL && prod
-          ? `<a href="${SITE_URL}/catalog?q=${encodeURIComponent(prod.title || it.title)}"><b>${titleSafe}</b></a>`
+          ? `<a href="${SITE_URL}/product/${encodeURIComponent(String(prod._id))}"><b>${titleSafe}</b></a>`
           : `<b>${titleSafe}</b>`;
       const variant = it.variant ? ` <i>(${escapeHtml(it.variant)})</i>` : '';
       const qty = Number(it.qty) || 1;
@@ -281,12 +351,19 @@ function collectOrderPhotos(order, productMap) {
   for (const it of items) {
     const prod = productMap.get(String(it.productId || ''));
     if (!prod) continue;
-    const imgUrl =
-      (Array.isArray(prod.images) && prod.images.find(Boolean)) || prod.image || prod.catalogSheet || '';
-    const localPath = resolveLocalImagePath(imgUrl);
-    if (localPath && !seen.has(localPath)) {
-      seen.add(localPath);
-      photos.push({ path: localPath, title: prod.title || it.title });
+    const rawList = [
+      ...(Array.isArray(prod.images) ? prod.images : []),
+      prod.image,
+      prod.catalogSheet
+    ].filter(Boolean);
+
+    for (const imgUrl of rawList) {
+      const localPath = resolveLocalImagePath(imgUrl);
+      if (localPath && !seen.has(localPath)) {
+        seen.add(localPath);
+        photos.push({ path: localPath, title: prod.title || it.title });
+      }
+      if (photos.length >= 10) return photos;
     }
   }
   return photos;
@@ -298,23 +375,29 @@ async function sendOrderToChat(chatId, order) {
   const reply_markup = buildOrderKeyboard(order);
   const photos = collectOrderPhotos(order, productMap);
 
-  if (photos.length > 0 && text.length <= 1000) {
+  // Если у товара/заказа несколько фото (2–10) — отправляем все фото сразу одним альбомом + карточку заказа с кнопками!
+  if (photos.length >= 2) {
+    await tgUploadMediaGroup(chatId, photos).catch(() => {});
+    return tgApiRequest('sendMessage', {
+      chat_id: chatId,
+      text,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      ...(reply_markup ? { reply_markup } : {})
+    });
+  }
+
+  // Если ровно 1 фото и текст помещается в подпись (<= 1000 символов) — фото + карточка одним сообщением
+  if (photos.length === 1 && text.length <= 1000) {
     const res = await tgUploadPhoto(chatId, photos[0].path, {
       caption: text,
       parse_mode: 'HTML',
       ...(reply_markup ? { reply_markup } : {})
     });
-    if (res && res.ok) {
-      for (let i = 1; i < Math.min(photos.length, 4); i++) {
-        await tgUploadPhoto(chatId, photos[i].path, {
-          caption: `🖼 <b>${escapeHtml(photos[i].title)}</b>`,
-          parse_mode: 'HTML'
-        }).catch(() => {});
-      }
-      return res;
-    }
+    if (res && res.ok) return res;
   }
 
+  // Запасной вариант: текстовая карточка + фото отдельно
   const msgRes = await tgApiRequest('sendMessage', {
     chat_id: chatId,
     text,
@@ -322,9 +405,9 @@ async function sendOrderToChat(chatId, order) {
     disable_web_page_preview: true,
     ...(reply_markup ? { reply_markup } : {})
   });
-  for (let i = 0; i < Math.min(photos.length, 4); i++) {
-    await tgUploadPhoto(chatId, photos[i].path, {
-      caption: `🖼 <b>${escapeHtml(photos[i].title)}</b>`,
+  if (photos.length === 1) {
+    await tgUploadPhoto(chatId, photos[0].path, {
+      caption: `🖼 <b>${escapeHtml(photos[0].title)}</b>`,
       parse_mode: 'HTML'
     }).catch(() => {});
   }
