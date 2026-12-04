@@ -1530,8 +1530,35 @@ async function startAgentBroadcast(chatId) {
   });
 }
 
+function buildAgentBroadcastPayload(draft, contacts) {
+  const dateStr = fmtTime(Date.now());
+  const tgHandle = contacts?.tgUser || 'memoryprint_uz';
+  const lines = [
+    `✨ <b>MEMORY PRINT  ·  ДЛЯ АГЕНТОВ</b>`,
+    `📢 <b>Официальное объявление</b>  ·  <i>${escapeHtml(dateStr)}</i>`
+  ];
+  if (draft.text) {
+    lines.push('', `<blockquote>${escapeHtml(draft.text)}</blockquote>`);
+  }
+  lines.push('', `🌸 <i>Команда Memory Print · @${escapeHtml(tgHandle)}</i>`);
+
+  const reply_markup = {
+    inline_keyboard: [
+      [
+        { text: '💬 Ответить менеджеру', url: `https://t.me/${tgHandle}` },
+        { text: '💼 Кабинет агента', callback_data: 'ag:cabinet' }
+      ]
+    ]
+  };
+
+  return { html: lines.join('\n'), reply_markup };
+}
+
 async function executeAgentBroadcast(adminChatId, draft, confirmMsgId = null) {
-  const agents = await Agent.find({ status: 'approved' }).select('chatId').lean();
+  const [agents, contacts] = await Promise.all([
+    Agent.find({ status: 'approved' }).select('chatId').lean(),
+    getStudioContacts()
+  ]);
   if (!agents.length) {
     await tgApiRequest('sendMessage', {
       chat_id: adminChatId,
@@ -1551,9 +1578,7 @@ async function executeAgentBroadcast(adminChatId, draft, confirmMsgId = null) {
 
   let sent = 0;
   let failed = 0;
-  const header = '📢 <b>Объявление от Memory Print</b>';
-  const bodyHtml = draft.text ? `\n\n${escapeHtml(draft.text)}` : '';
-  const fullHtml = `${header}${bodyHtml}`;
+  const { html: fullHtml, reply_markup } = buildAgentBroadcastPayload(draft, contacts);
 
   for (const ag of agents) {
     try {
@@ -1563,13 +1588,15 @@ async function executeAgentBroadcast(adminChatId, draft, confirmMsgId = null) {
           chat_id: ag.chatId,
           photo: draft.photoFileId,
           caption: fullHtml.slice(0, 1020),
-          parse_mode: 'HTML'
+          parse_mode: 'HTML',
+          reply_markup
         });
       } else {
         res = await tgApiRequest('sendMessage', {
           chat_id: ag.chatId,
           text: fullHtml,
-          parse_mode: 'HTML'
+          parse_mode: 'HTML',
+          reply_markup
         });
       }
       if (res && res.ok) sent += 1;
@@ -1871,24 +1898,35 @@ async function handleAdminMessage(chatId, text, rawMsg = null) {
         });
         return;
       }
-      const activeCount = await Agent.countDocuments({ status: 'approved' });
+      const [activeCount, contacts] = await Promise.all([
+        Agent.countDocuments({ status: 'approved' }),
+        getStudioContacts()
+      ]);
+      const draft = { text: t, photoFileId };
       adminSessions.set(chatId, {
         step: 'agent_broadcast_ready',
-        draft: { text: t, photoFileId }
+        draft
       });
 
-      const previewText =
-        `📢 <b>Предпросмотр объявления</b>\n` +
-        `Получателей: <b>${activeCount}</b> активных агентов\n\n` +
-        `<blockquote>📢 <b>Объявление от Memory Print</b>` +
-        (t ? `\n\n${escapeHtml(t)}` : '') +
-        `</blockquote>` +
-        (photoFileId ? `\n🖼 <i>К объявлению прикреплено фото</i>` : '') +
-        `\n\nОтправить всем активным агентам?`;
+      const { html: styledHtml } = buildAgentBroadcastPayload(draft, contacts);
+      if (photoFileId) {
+        await tgApiRequest('sendPhoto', {
+          chat_id: chatId,
+          photo: photoFileId,
+          caption: styledHtml.slice(0, 1020),
+          parse_mode: 'HTML'
+        }).catch(() => {});
+      } else {
+        await tgApiRequest('sendMessage', {
+          chat_id: chatId,
+          text: styledHtml,
+          parse_mode: 'HTML'
+        });
+      }
 
       await tgApiRequest('sendMessage', {
         chat_id: chatId,
-        text: previewText,
+        text: `👆 Так объявление увидят <b>${activeCount}</b> активных агентов.\nОтправить сейчас?`,
         parse_mode: 'HTML',
         reply_markup: {
           inline_keyboard: [
