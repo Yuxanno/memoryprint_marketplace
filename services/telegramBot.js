@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const mongoose = require('mongoose');
-const { Order, Product, Category, Banner, PriceGroup } = require('../models/schemas');
+const { Order, Product, Category, Banner, PriceGroup, Settings } = require('../models/schemas');
 
 const BOT_TOKEN = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const CHAT_IDS = String(process.env.TELEGRAM_CHAT_ID || '')
@@ -31,8 +31,20 @@ const ADMIN_REPLY_KEYBOARD = {
   is_persistent: true
 };
 
-// Состояние ожидания поискового запроса для каждого chat_id
-const awaitingSearch = new Set();
+const CLIENT_REPLY_KEYBOARD = {
+  keyboard: [
+    [{ text: '🛍 Каталог' }, { text: '💰 Прайс-лист' }],
+    [{ text: '✨ Заказать дизайн' }, { text: '📦 Статус заказа' }],
+    [{ text: '🔥 Акции и новости' }, { text: '📞 Контакты' }]
+  ],
+  resize_keyboard: true,
+  is_persistent: true
+};
+
+// Состояния диалогов
+const awaitingSearch = new Set(); // админ ждёт поисковый запрос
+const adminInClientMode = new Set(); // если админ хочет посмотреть режим клиента (/client -> /admin)
+const clientSessions = new Map(); // chatId -> { step: 'track' | 'design_desc' | 'design_phone', productTitle?, details? }
 
 function isAdminChat(chatId) {
   return CHAT_IDS.includes(String(chatId));
@@ -119,8 +131,7 @@ function tgUploadPhoto(chatId, filePath, fields = {}) {
 
     const fileName = path.basename(filePath);
     const ext = path.extname(fileName).toLowerCase();
-    const mime =
-      ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+    const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
     const fileBuf = fs.readFileSync(filePath);
 
     pushStr(`--${boundary}\r\n`);
@@ -299,7 +310,9 @@ function buildOrderMessage(order, productMap) {
       const sum = (Number(it.price) || 0) * qty;
       lines.push(`  ${idx + 1}. ${titleHtml}${variant}\n      ${qty} шт. × ${fmtSum(it.price)} = <b>${fmtSum(sum)}</b>`);
     });
-    lines.push('', `💰 <b>Итого: ${fmtSum(order.totalAmount)}</b>`);
+    if (Number(order.totalAmount) > 0) {
+      lines.push('', `💰 <b>Итого: ${fmtSum(order.totalAmount)}</b>`);
+    }
   }
 
   if (order.customDetails) {
@@ -314,7 +327,6 @@ function buildOrderKeyboard(order) {
   const cur = order.status || 'new';
   const rows = [];
 
-  // Быстрая смена статуса в 1 клик прямо из Telegram
   if (oid) {
     const stBtn = (code, label) => ({
       text: cur === code ? `• ${label} •` : label,
@@ -375,7 +387,6 @@ async function sendOrderToChat(chatId, order) {
   const reply_markup = buildOrderKeyboard(order);
   const photos = collectOrderPhotos(order, productMap);
 
-  // Если у товара/заказа несколько фото (2–10) — отправляем все фото сразу одним альбомом + карточку заказа с кнопками!
   if (photos.length >= 2) {
     await tgUploadMediaGroup(chatId, photos).catch(() => {});
     return tgApiRequest('sendMessage', {
@@ -387,7 +398,6 @@ async function sendOrderToChat(chatId, order) {
     });
   }
 
-  // Если ровно 1 фото и текст помещается в подпись (<= 1000 символов) — фото + карточка одним сообщением
   if (photos.length === 1 && text.length <= 1000) {
     const res = await tgUploadPhoto(chatId, photos[0].path, {
       caption: text,
@@ -397,7 +407,6 @@ async function sendOrderToChat(chatId, order) {
     if (res && res.ok) return res;
   }
 
-  // Запасной вариант: текстовая карточка + фото отдельно
   const msgRes = await tgApiRequest('sendMessage', {
     chat_id: chatId,
     text,
@@ -429,9 +438,580 @@ async function notifyOrder(order) {
   return { ok: failed.length === 0, sent: results.length - failed.length };
 }
 
-// ==================== АДМИН-СПИСКИ, СТАТИСТИКА И ПОИСК В БОТЕ ====================
-async function renderOrdersListMessage(chatId, mode = 'custom', page = 0, editMessageId = null) {
+// ==========================================================================
+// КЛИЕНТСКИЙ РЕЖИМ БОТА (УДОБНЫЙ ПОМОЩНИК ДЛЯ ПОКУПАТЕЛЕЙ)
+// ==========================================================================
+async function sendClientWelcome(chatId, firstName = '') {
+  clientSessions.delete(chatId);
+  const hi = firstName ? `Привет, <b>${escapeHtml(firstName)}</b>!` : 'Добро пожаловать!';
+  const rows = [];
+  if (SITE_URL) {
+    rows.push([{ text: '🌐 Открыть сайт Memory Print', url: SITE_URL }]);
+  }
+  rows.push([
+    { text: '🛍 Каталог', callback_data: 'cl:cats' },
+    { text: '💰 Прайс-лист', callback_data: 'cl:prices' }
+  ]);
+  rows.push([
+    { text: '✨ Заказать свой дизайн', callback_data: 'cl:design' },
+    { text: '📞 Контакты', callback_data: 'cl:contacts' }
+  ]);
+
+  await tgApiRequest('sendMessage', {
+    chat_id: chatId,
+    text:
+      `🌸 <b>Memory Print</b> — онлайн-типография и студия фотоподарков!\n\n` +
+      `${hi} Через этот бот вы можете:\n` +
+      `• 🛍 Посмотреть <b>каталог товаров</b> и цены\n` +
+      `• 💰 Открыть <b>прайс-лист</b> с фото-листами\n` +
+      `• ✨ Оформить <b>заказ со своим дизайном</b> за 1 минуту\n` +
+      `• 📦 Проверить <b>статус вашего заказа</b> по номеру\n` +
+      `• 🔥 Увидеть актуальные <b>акции и новости</b>\n\n` +
+      `Выберите нужный раздел в меню ниже 👇`,
+    parse_mode: 'HTML',
+    reply_markup: CLIENT_REPLY_KEYBOARD
+  });
+
+  if (rows.length) {
+    await tgApiRequest('sendMessage', {
+      chat_id: chatId,
+      text: '⚡️ <b>Быстрый переход:</b>',
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: rows }
+    });
+  }
+}
+
+async function sendClientCategories(chatId, editMessageId = null) {
+  const [cats, prods] = await Promise.all([
+    Category.find({ active: { $ne: false } }).sort({ order: 1 }).lean(),
+    Product.find({ active: { $ne: false } }).select('categorySlug').lean()
+  ]);
+
+  if (!cats.length) {
+    await tgApiRequest('sendMessage', {
+      chat_id: chatId,
+      text: '🛍 Каталог сейчас обновляется — вы можете посмотреть прайс-лист или оформить индивидуальный заказ!',
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: '💰 Открыть прайс-лист', callback_data: 'cl:prices' }],
+          [{ text: '✨ Заказать свой дизайн', callback_data: 'cl:design' }]
+        ]
+      }
+    });
+    return;
+  }
+
+  const countMap = new Map();
+  prods.forEach((p) => countMap.set(p.categorySlug, (countMap.get(p.categorySlug) || 0) + 1));
+
+  const kbRows = [];
+  for (let i = 0; i < cats.length; i += 2) {
+    const pair = cats.slice(i, i + 2).map((c) => {
+      const cnt = countMap.get(c.slug) || 0;
+      const label = cnt > 0 ? `${c.shortName || c.name} (${cnt})` : c.shortName || c.name;
+      return { text: label, callback_data: `cl:cat:${c.slug}:0` };
+    });
+    kbRows.push(pair);
+  }
+  if (SITE_URL) {
+    kbRows.push([{ text: '🌐 Весь каталог на сайте', url: `${SITE_URL}/catalog` }]);
+  }
+
+  const payload = {
+    chat_id: chatId,
+    text: '🛍 <b>Каталог Memory Print</b>\n\nВыберите интересующий раздел:',
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: kbRows }
+  };
+  if (editMessageId) {
+    await tgApiRequest('editMessageText', { ...payload, message_id: editMessageId });
+  } else {
+    await tgApiRequest('sendMessage', payload);
+  }
+}
+
+async function sendClientCategoryProducts(chatId, slug, page = 0, editMessageId = null) {
   const PAGE_SIZE = 6;
+  const [cat, total] = await Promise.all([
+    Category.findOne({ slug }).lean(),
+    Product.countDocuments({ categorySlug: slug, active: { $ne: false } })
+  ]);
+
+  const catTitle = cat ? cat.name : 'Раздел каталога';
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const safePage = Math.max(0, Math.min(page, totalPages - 1));
+  const items = await Product.find({ categorySlug: slug, active: { $ne: false } })
+    .sort({ order: 1, createdAt: -1 })
+    .skip(safePage * PAGE_SIZE)
+    .limit(PAGE_SIZE)
+    .lean();
+
+  const kbRows = [];
+  let text = `🛍 <b>${escapeHtml(catTitle)}</b>`;
+  if (cat?.description) text += `\n<i>${escapeHtml(cat.description)}</i>`;
+
+  if (items.length === 0) {
+    text += '\n\nВ этом разделе товары сейчас наполняются. Вы можете посмотреть цены в прайс-листе или заказать индивидуально!';
+    kbRows.push([{ text: '💰 Смотреть прайс-лист', callback_data: 'cl:prices' }]);
+    kbRows.push([{ text: '✨ Заказать со своим дизайном', callback_data: 'cl:design' }]);
+  } else {
+    text += `\n\nВыберите товар, чтобы увидеть фото и подробности (стр. ${safePage + 1}/${totalPages}):`;
+    items.forEach((p) => {
+      const priceShort = p.priceLabel || fmtSum(p.price);
+      kbRows.push([
+        { text: `${p.title} · ${priceShort}`, callback_data: `cl:prod:${String(p._id)}` }
+      ]);
+    });
+    if (totalPages > 1) {
+      const nav = [];
+      if (safePage > 0) nav.push({ text: '⬅️ Назад', callback_data: `cl:cat:${slug}:${safePage - 1}` });
+      if (safePage < totalPages - 1) nav.push({ text: 'Вперёд ➡️', callback_data: `cl:cat:${slug}:${safePage + 1}` });
+      kbRows.push(nav);
+    }
+  }
+  kbRows.push([{ text: '↩️ Все разделы', callback_data: 'cl:cats' }]);
+
+  const payload = {
+    chat_id: chatId,
+    text,
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: kbRows }
+  };
+  if (editMessageId) {
+    await tgApiRequest('editMessageText', { ...payload, message_id: editMessageId });
+  } else {
+    await tgApiRequest('sendMessage', payload);
+  }
+}
+
+async function sendClientProductDetail(chatId, productId) {
+  if (!mongoose.Types.ObjectId.isValid(productId)) return;
+  const p = await Product.findById(productId).lean();
+  if (!p) {
+    await tgApiRequest('sendMessage', { chat_id: chatId, text: 'Товар не найден.' });
+    return;
+  }
+
+  const lines = [
+    `✨ <b>${escapeHtml(p.title)}</b>`,
+    `💰 <b>Цена:</b> ${escapeHtml(p.priceLabel || fmtSum(p.price))}`
+  ];
+  if (Array.isArray(p.variants) && p.variants.length > 0) {
+    lines.push('', '<b>Варианты:</b>');
+    p.variants.forEach((v) => lines.push(`  • ${escapeHtml(v.label)} — <b>${fmtSum(v.price)}</b>`));
+  }
+  if (p.description) {
+    lines.push('', `<blockquote>${escapeHtml(p.description)}</blockquote>`);
+  }
+
+  const kbRows = [
+    [{ text: '✨ Заказать этот товар', callback_data: `cl:orderp:${String(p._id)}` }]
+  ];
+  if (SITE_URL) {
+    kbRows.push([{ text: '🌐 Открыть на сайте', url: `${SITE_URL}/product/${String(p._id)}` }]);
+  }
+  kbRows.push([{ text: '↩️ К разделам каталога', callback_data: 'cl:cats' }]);
+
+  const rawPhotos = [
+    ...(Array.isArray(p.images) ? p.images : []),
+    p.image,
+    p.catalogSheet
+  ].filter(Boolean);
+  const uniquePaths = [];
+  const seen = new Set();
+  for (const u of rawPhotos) {
+    const abs = resolveLocalImagePath(u);
+    if (abs && !seen.has(abs)) {
+      seen.add(abs);
+      uniquePaths.push({ path: abs });
+    }
+  }
+
+  const text = lines.join('\n');
+  const reply_markup = { inline_keyboard: kbRows };
+
+  if (uniquePaths.length >= 2) {
+    await tgUploadMediaGroup(chatId, uniquePaths.slice(0, 10)).catch(() => {});
+    await tgApiRequest('sendMessage', {
+      chat_id: chatId,
+      text,
+      parse_mode: 'HTML',
+      reply_markup
+    });
+    return;
+  }
+
+  if (uniquePaths.length === 1 && text.length <= 1000) {
+    const res = await tgUploadPhoto(chatId, uniquePaths[0].path, {
+      caption: text,
+      parse_mode: 'HTML',
+      reply_markup
+    });
+    if (res && res.ok) return;
+  }
+
+  await tgApiRequest('sendMessage', {
+    chat_id: chatId,
+    text,
+    parse_mode: 'HTML',
+    reply_markup
+  });
+}
+
+async function sendClientPricesList(chatId, editMessageId = null) {
+  const groups = await PriceGroup.find({}).sort({ order: 1 }).lean();
+  if (!groups.length) {
+    await tgApiRequest('sendMessage', {
+      chat_id: chatId,
+      text: '💰 Прайс-лист сейчас обновляется — напишите нам для расчёта цены!'
+    });
+    return;
+  }
+
+  const kbRows = groups.map((g) => [
+    { text: `${g.categoryTitle} (${(g.items || []).length})`, callback_data: `cl:price:${String(g._id)}` }
+  ]);
+  if (SITE_URL) {
+    kbRows.push([{ text: '🌐 Калькулятор цен на сайте', url: `${SITE_URL}/prices` }]);
+  }
+
+  const payload = {
+    chat_id: chatId,
+    text: '💰 <b>Прайс-лист Memory Print</b>\n\nВыберите раздел, чтобы увидеть цены и фото-лист:',
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: kbRows }
+  };
+  if (editMessageId) {
+    await tgApiRequest('editMessageText', { ...payload, message_id: editMessageId });
+  } else {
+    await tgApiRequest('sendMessage', payload);
+  }
+}
+
+async function sendClientPriceGroup(chatId, groupId) {
+  if (!mongoose.Types.ObjectId.isValid(groupId)) return;
+  const g = await PriceGroup.findById(groupId).lean();
+  if (!g) return;
+
+  const lines = [`💰 <b>${escapeHtml(g.categoryTitle)}</b>`];
+  if (g.note) lines.push(`<i>${escapeHtml(g.note)}</i>`);
+  lines.push('');
+
+  (g.items || []).forEach((it, idx) => {
+    const det = it.details ? ` <i>(${escapeHtml(it.details)})</i>` : '';
+    lines.push(`${idx + 1}. <b>${escapeHtml(it.name)}</b>${det}\n    💵 ${escapeHtml(it.priceLabel)}`);
+  });
+
+  const text = lines.join('\n');
+  const reply_markup = {
+    inline_keyboard: [
+      [{ text: '✨ Заказать по этому прайсу', callback_data: 'cl:design' }],
+      [{ text: '↩️ Все разделы прайса', callback_data: 'cl:prices' }]
+    ]
+  };
+
+  const sheetPath = resolveLocalImagePath(g.catalogImage);
+  if (sheetPath) {
+    await tgUploadPhoto(chatId, sheetPath, {
+      caption: `📄 <b>${escapeHtml(g.categoryTitle)}</b>`,
+      parse_mode: 'HTML'
+    }).catch(() => {});
+  }
+
+  await tgApiRequest('sendMessage', {
+    chat_id: chatId,
+    text,
+    parse_mode: 'HTML',
+    reply_markup
+  });
+}
+
+async function sendClientBanners(chatId) {
+  const banners = await Banner.find({ active: { $ne: false } }).sort({ order: 1 }).limit(5).lean();
+  if (!banners.length) {
+    await tgApiRequest('sendMessage', {
+      chat_id: chatId,
+      text: '🔥 Сейчас новых акций нет — следите за обновлениями на сайте и в нашем Instagram!',
+      parse_mode: 'HTML',
+      reply_markup: CLIENT_REPLY_KEYBOARD
+    });
+    return;
+  }
+
+  for (const b of banners) {
+    const lines = [
+      b.badgeText ? `🔥 <b>${escapeHtml(b.badgeText)}</b>` : '🔥 <b>Акция Memory Print</b>',
+      b.title ? `\n<b>${escapeHtml(b.title)}</b>` : '',
+      b.subtitle ? `\n${escapeHtml(b.subtitle)}` : ''
+    ].filter(Boolean);
+    const caption = lines.join('');
+    const kb = [];
+    if (b.buttonLink && /^https?:\/\//i.test(b.buttonLink)) {
+      kb.push([{ text: b.buttonText || 'Подробнее', url: b.buttonLink }]);
+    } else if (SITE_URL) {
+      kb.push([{ text: b.buttonText || 'Открыть на сайте', url: SITE_URL }]);
+    }
+    const imgPath = resolveLocalImagePath(b.image);
+    if (imgPath && caption.length <= 1000) {
+      await tgUploadPhoto(chatId, imgPath, {
+        caption,
+        parse_mode: 'HTML',
+        ...(kb.length ? { reply_markup: { inline_keyboard: kb } } : {})
+      }).catch(() => {});
+    } else {
+      await tgApiRequest('sendMessage', {
+        chat_id: chatId,
+        text: caption,
+        parse_mode: 'HTML',
+        ...(kb.length ? { reply_markup: { inline_keyboard: kb } } : {})
+      });
+    }
+  }
+}
+
+async function sendClientContacts(chatId) {
+  const s = (await Settings.findOne({ key: 'main' }).lean()) || {};
+  const tgUser = String(s.telegram || process.env.TELEGRAM_USERNAME || 'memoryprint_uz').replace(/^@/, '');
+  const igUser = String(s.instagram || process.env.INSTAGRAM_USERNAME || 'memoryprint_uz').replace(/^@/, '');
+  const waNum = String(s.whatsapp || process.env.WHATSAPP_PHONE || '998930005338').replace(/\D/g, '');
+  const phoneDisp = s.phoneDisplay || process.env.PHONE_DISPLAY || '+998 93 000 53 38';
+  const city = s.city || process.env.CITY_NAME || 'г. Бухара';
+  const hours = s.workingHours || 'Ежедневно 09:00–20:00';
+
+  const text =
+    `📞 <b>Контакты Memory Print</b>\n\n` +
+    `<blockquote>` +
+    `📍 <b>Город:</b> ${escapeHtml(city)}\n` +
+    `🕒 <b>Режим работы:</b> ${escapeHtml(hours)}\n` +
+    `📞 <b>Телефон:</b> <code>${escapeHtml(phoneDisp)}</code>\n` +
+    `✈️ <b>Telegram:</b> @${escapeHtml(tgUser)}\n` +
+    `📸 <b>Instagram:</b> @${escapeHtml(igUser)}` +
+    `</blockquote>`;
+
+  const kb = [
+    [
+      { text: '✈️ Написать в Telegram', url: `https://t.me/${tgUser}` },
+      { text: '💬 WhatsApp', url: `https://wa.me/${waNum}` }
+    ],
+    [{ text: '📸 Instagram', url: `https://instagram.com/${igUser}` }]
+  ];
+  if (SITE_URL) {
+    kb.push([{ text: '🌐 Открыть сайт', url: SITE_URL }]);
+  }
+
+  await tgApiRequest('sendMessage', {
+    chat_id: chatId,
+    text,
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: kb }
+  });
+}
+
+async function startClientDesignFlow(chatId, productTitle = '') {
+  clientSessions.set(chatId, { step: 'design_desc', productTitle });
+  const intro = productTitle
+    ? `✨ <b>Заказ: ${escapeHtml(productTitle)}</b>\n\nНапишите ваши пожелания (размер, количество, надпись или описание идеи):`
+    : `✨ <b>Индивидуальный заказ (Свой дизайн)</b>\n\nОпишите, что вы хотите заказать (товар, размер, количество, пожелания):`;
+
+  await tgApiRequest('sendMessage', {
+    chat_id: chatId,
+    text: `${intro}\n\n<i>Для отмены нажмите «❌ Отмена»</i>`,
+    parse_mode: 'HTML',
+    reply_markup: {
+      keyboard: [[{ text: '❌ Отмена' }]],
+      resize_keyboard: true
+    }
+  });
+}
+
+async function handleClientOrderTrack(chatId, rawInput) {
+  const num = String(rawInput || '').trim().toUpperCase();
+  const order = await Order.findOne({ orderNumber: num }).lean();
+  if (!order) {
+    await tgApiRequest('sendMessage', {
+      chat_id: chatId,
+      text: `🔍 Заказ <code>${escapeHtml(num)}</code> не найден.\nПроверьте номер (например <code>MP-141059</code>) и попробуйте снова.`,
+      parse_mode: 'HTML',
+      reply_markup: CLIENT_REPLY_KEYBOARD
+    });
+    return;
+  }
+
+  const st = STATUS_META[order.status] || STATUS_META.new;
+  const itemsLines = (order.items || [])
+    .map((i, idx) => `${idx + 1}. ${escapeHtml(i.title)}${i.variant ? ` (${escapeHtml(i.variant)})` : ''} × ${i.qty}`)
+    .join('\n');
+
+  const text =
+    `📦 <b>Заказ <code>${escapeHtml(order.orderNumber)}</code></b>\n\n` +
+    `${st.icon} <b>Статус:</b> ${st.label}\n` +
+    `🕒 <b>Оформлен:</b> ${escapeHtml(fmtTime(order.createdAt))}\n` +
+    (itemsLines ? `\n<b>Состав:</b>\n${itemsLines}\n` : '') +
+    (Number(order.totalAmount) > 0 ? `\n💰 <b>Сумма:</b> ${fmtSum(order.totalAmount)}` : '');
+
+  await tgApiRequest('sendMessage', {
+    chat_id: chatId,
+    text,
+    parse_mode: 'HTML',
+    reply_markup: CLIENT_REPLY_KEYBOARD
+  });
+}
+
+async function handleClientMessage(msg) {
+  const chatId = String(msg.chat.id);
+  const t = String(msg.text || msg.caption || '').trim();
+  const contactPhone = msg.contact?.phone_number ? String(msg.contact.phone_number).trim() : '';
+  const firstName = [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(' ') || 'Клиент';
+  const username = msg.from?.username ? `@${msg.from.username}` : '';
+
+  if (t === '/admin' && isAdminChat(chatId)) {
+    adminInClientMode.delete(chatId);
+    clientSessions.delete(chatId);
+    await handleAdminMessage(chatId, '/menu');
+    return;
+  }
+
+  if (t === '/start' || t === '/menu' || t === '❌ Отмена') {
+    clientSessions.delete(chatId);
+    await sendClientWelcome(chatId, msg.from?.first_name || '');
+    return;
+  }
+
+  // Обработка активного диалога клиента
+  const sess = clientSessions.get(chatId);
+  if (sess) {
+    if (sess.step === 'track') {
+      clientSessions.delete(chatId);
+      await handleClientOrderTrack(chatId, t);
+      return;
+    }
+
+    if (sess.step === 'design_desc') {
+      if (!t) {
+        await tgApiRequest('sendMessage', { chat_id: chatId, text: 'Пожалуйста, напишите текстом описание заказа.' });
+        return;
+      }
+      sess.details = t;
+      sess.step = 'design_phone';
+      clientSessions.set(chatId, sess);
+      await tgApiRequest('sendMessage', {
+        chat_id: chatId,
+        text: '📞 Отлично! Теперь отправьте ваш <b>номер телефона</b> (нажмите кнопку ниже или введите вручную):',
+        parse_mode: 'HTML',
+        reply_markup: {
+          keyboard: [
+            [{ text: '📱 Отправить мой номер', request_contact: true }],
+            [{ text: '❌ Отмена' }]
+          ],
+          resize_keyboard: true
+        }
+      });
+      return;
+    }
+
+    if (sess.step === 'design_phone') {
+      const phone = contactPhone || t;
+      const digits = phone.replace(/\D/g, '');
+      if (digits.length < 9) {
+        await tgApiRequest('sendMessage', {
+          chat_id: chatId,
+          text: 'Пожалуйста, укажите корректный номер телефона (минимум 9 цифр) или нажмите «📱 Отправить мой номер».'
+        });
+        return;
+      }
+
+      const orderNumber = `MP-${String(Date.now()).slice(-6)}`;
+      const created = await Order.create({
+        orderNumber,
+        customerName: firstName,
+        phone: phone.startsWith('+') ? phone : `+${digits.startsWith('998') ? digits : `998${digits.slice(-9)}`}`,
+        telegram: username,
+        city: 'г. Бухара',
+        deliveryMethod: '',
+        isCustomDesign: true,
+        customDetails: sess.details || '',
+        items: sess.productTitle
+          ? [{ title: sess.productTitle, variant: 'Свой дизайн', price: 0, qty: 1 }]
+          : [{ title: 'Индивидуальный заказ (бот)', variant: 'Свой дизайн', price: 0, qty: 1 }],
+        totalAmount: 0,
+        channel: 'telegram_bot',
+        status: 'new'
+      });
+
+      clientSessions.delete(chatId);
+      await tgApiRequest('sendMessage', {
+        chat_id: chatId,
+        text:
+          `✅ <b>Заявка <code>${orderNumber}</code> принята!</b>\n\n` +
+          `Наш дизайнер уже получил ваше сообщение и свяжется с вами в ближайшее время.\n` +
+          `Статус заказа вы всегда можете проверить по кнопке <b>«📦 Статус заказа»</b>.`,
+        parse_mode: 'HTML',
+        reply_markup: CLIENT_REPLY_KEYBOARD
+      });
+
+      // Отправляем уведомление всем админам!
+      notifyOrder(created.toObject()).catch(() => {});
+      return;
+    }
+  }
+
+  // Кнопки главного клиентского меню
+  if (t === '🛍 Каталог' || t === '/catalog') {
+    await sendClientCategories(chatId);
+    return;
+  }
+  if (t === '💰 Прайс-лист' || t === '/prices') {
+    await sendClientPricesList(chatId);
+    return;
+  }
+  if (t === '✨ Заказать дизайн' || t === '/design') {
+    await startClientDesignFlow(chatId);
+    return;
+  }
+  if (t === '📦 Статус заказа' || t === '/track') {
+    clientSessions.set(chatId, { step: 'track' });
+    await tgApiRequest('sendMessage', {
+      chat_id: chatId,
+      text: '📦 Введите <b>номер вашего заказа</b> (например <code>MP-141059</code>):',
+      parse_mode: 'HTML',
+      reply_markup: {
+        keyboard: [[{ text: '❌ Отмена' }]],
+        resize_keyboard: true
+      }
+    });
+    return;
+  }
+  if (t === '🔥 Акции и новости' || t === '/promos') {
+    await sendClientBanners(chatId);
+    return;
+  }
+  if (t === '📞 Контакты' || t === '/contacts') {
+    await sendClientContacts(chatId);
+    return;
+  }
+
+  // Если клиент просто прислал номер заказа MP-...
+  if (/^MP-\d+/i.test(t)) {
+    await handleClientOrderTrack(chatId, t);
+    return;
+  }
+
+  // Подсказка по умолчанию
+  await tgApiRequest('sendMessage', {
+    chat_id: chatId,
+    text: 'Выберите нужный раздел в меню ниже 👇 Или нажмите <b>«✨ Заказать дизайн»</b>, чтобы оставить заявку!',
+    parse_mode: 'HTML',
+    reply_markup: CLIENT_REPLY_KEYBOARD
+  });
+}
+
+// ==========================================================================
+// АДМИН-СПИСКИ, СТАТИСТИКА И ПОИСК В БОТЕ
+// ==========================================================================
+async function renderOrdersListMessage(chatId, mode = 'custom', page = 0, editMessageId = null) {
+  const PAGE_SIZE = 8;
   const query = {};
   let title = '📋 Заказы';
 
@@ -644,8 +1224,15 @@ async function handleOrderSearch(chatId, rawQuery) {
 async function handleAdminMessage(chatId, text) {
   const t = String(text || '').trim();
 
-  if (t === '/start' || t === '/menu') {
+  if (t === '/client') {
+    adminInClientMode.add(chatId);
+    await sendClientWelcome(chatId, 'Админ (режим клиента · /admin чтобы вернуться)');
+    return;
+  }
+
+  if (t === '/start' || t === '/menu' || t === '/admin') {
     awaitingSearch.delete(chatId);
+    adminInClientMode.delete(chatId);
     await tgApiRequest('sendMessage', {
       chat_id: chatId,
       text:
@@ -656,7 +1243,8 @@ async function handleAdminMessage(chatId, text) {
         `• 🆕 <b>Новые заявки</b> — требуют обработки\n` +
         `• ✅ <b>Выполненные</b> — архив завершённых заказов\n` +
         `• 📊 <b>Статистика</b> — сводка по заказам и выручке\n` +
-        `• 🔍 <b>Поиск заказа</b> — ищет по всем заказам (включая выполненные)`,
+        `• 🔍 <b>Поиск заказа</b> — ищет по всем заказам (включая выполненные)\n\n` +
+        `<i>Команда /client — посмотреть бот глазами клиента.</i>`,
       parse_mode: 'HTML',
       reply_markup: ADMIN_REPLY_KEYBOARD
     });
@@ -726,27 +1314,54 @@ async function handleAdminMessage(chatId, text) {
     return;
   }
 
-  // Любой другой текст тоже удобно искать по заказам
   if (t.length >= 3 && !t.startsWith('/')) {
     await handleOrderSearch(chatId, t);
   }
 }
 
 async function handleCallbackQuery(cb) {
-  const chatId = cb.message?.chat?.id;
+  const chatId = String(cb.message?.chat?.id || '');
   const msgId = cb.message?.message_id;
   const data = String(cb.data || '');
-
-  if (!chatId || !isAdminChat(chatId)) {
-    await tgApiRequest('answerCallbackQuery', {
-      callback_query_id: cb.id,
-      text: 'Доступ только для администраторов',
-      show_alert: true
-    });
-    return;
-  }
+  if (!chatId) return;
 
   try {
+    // 1. Клиентские коллбэки (доступны ВСЕМ пользователям!)
+    if (data.startsWith('cl:')) {
+      if (data === 'cl:cats') {
+        await sendClientCategories(chatId, cb.message?.photo ? null : msgId);
+      } else if (data.startsWith('cl:cat:')) {
+        const parts = data.split(':');
+        await sendClientCategoryProducts(chatId, parts[2], Number(parts[3]) || 0, cb.message?.photo ? null : msgId);
+      } else if (data.startsWith('cl:prod:')) {
+        await sendClientProductDetail(chatId, data.slice(8));
+      } else if (data === 'cl:prices') {
+        await sendClientPricesList(chatId, cb.message?.photo ? null : msgId);
+      } else if (data.startsWith('cl:price:')) {
+        await sendClientPriceGroup(chatId, data.slice(9));
+      } else if (data === 'cl:design') {
+        await startClientDesignFlow(chatId);
+      } else if (data.startsWith('cl:orderp:')) {
+        const pid = data.slice(10);
+        const prod = mongoose.Types.ObjectId.isValid(pid) ? await Product.findById(pid).select('title').lean() : null;
+        await startClientDesignFlow(chatId, prod?.title || '');
+      } else if (data === 'cl:contacts') {
+        await sendClientContacts(chatId);
+      }
+      await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id });
+      return;
+    }
+
+    // 2. Админские коллбэки (строго только для TELEGRAM_CHAT_ID!)
+    if (!isAdminChat(chatId)) {
+      await tgApiRequest('answerCallbackQuery', {
+        callback_query_id: cb.id,
+        text: 'Доступ только для администраторов',
+        show_alert: true
+      });
+      return;
+    }
+
     if (data.startsWith('lst:')) {
       const [, mode, pageStr] = data.split(':');
       await renderOrdersListMessage(chatId, mode, Number(pageStr) || 0, msgId);
@@ -793,7 +1408,6 @@ async function handleCallbackQuery(cb) {
       const newText = buildOrderMessage(updated, productMap);
       const newKb = buildOrderKeyboard(updated);
 
-      // Обновляем либо caption (если сообщение с фото), либо text
       if (cb.message?.photo) {
         await tgApiRequest('editMessageCaption', {
           chat_id: chatId,
@@ -829,19 +1443,16 @@ let pollOffset = 0;
 function startBotPolling() {
   if (!BOT_TOKEN || pollingStarted) return;
   pollingStarted = true;
-  console.log('🤖 Telegram-бот Memory Print (админ-меню + уведомления) активен.');
+  console.log('🤖 Telegram-бот Memory Print (клиент + админ) активен.');
 
-  // Регистрируем команды в меню "/" Telegram
   tgApiRequest('setMyCommands', {
     commands: [
-      { command: 'menu', description: 'Открыть админ-меню' },
-      { command: 'custom', description: 'Заказы «Свой дизайн»' },
-      { command: 'regular', description: 'Обычные (готовые) заказы' },
-      { command: 'new', description: 'Новые заявки' },
-      { command: 'completed', description: 'Выполненные заказы' },
-      { command: 'today', description: 'Заказы за сегодня' },
-      { command: 'stats', description: 'Статистика и выручка' },
-      { command: 'search', description: 'Поиск заказа' }
+      { command: 'start', description: 'Главное меню' },
+      { command: 'catalog', description: 'Каталог товаров' },
+      { command: 'prices', description: 'Прайс-лист' },
+      { command: 'design', description: 'Заказать свой дизайн' },
+      { command: 'track', description: 'Проверить статус заказа' },
+      { command: 'contacts', description: 'Контакты студии' }
     ]
   }).catch(() => {});
 
@@ -862,20 +1473,12 @@ function startBotPolling() {
           const msg = upd.message;
           if (!msg || !msg.chat?.id) continue;
           const cid = String(msg.chat.id);
-          const txt = String(msg.text || '').trim();
-          if (!txt) continue;
+          const txt = String(msg.text || msg.caption || '').trim();
 
-          if (isAdminChat(cid)) {
-            await handleAdminMessage(cid, txt);
-          } else if (txt === '/start' || txt === '/id') {
-            await tgApiRequest('sendMessage', {
-              chat_id: cid,
-              text:
-                `👋 <b>Бот Memory Print</b>\n\n` +
-                `Доступ к заказам открыт только администраторам.\n` +
-                `Ваш <code>TELEGRAM_CHAT_ID</code>: <code>${cid}</code>`,
-              parse_mode: 'HTML'
-            });
+          if (isAdminChat(cid) && !adminInClientMode.has(cid)) {
+            if (txt) await handleAdminMessage(cid, txt);
+          } else {
+            await handleClientMessage(msg);
           }
         }
       }
