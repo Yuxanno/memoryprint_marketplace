@@ -514,7 +514,7 @@ async function sendClientWelcome(chatId, firstName = '') {
         `👋 <b>С возвращением, ${escapeHtml(agent.fullName)}!</b>\n\n` +
         `Вы автоматически авторизованы как торговый агент <b>Memory Print</b>.\n` +
         `${rateNote} · 📍 ${escapeHtml(agent.city || 'г. Бухара')}\n\n` +
-        `Передавайте заявки клиентов и следите за статистикой в <b>💼 Кабинете агента</b> 👇`,
+        `Все важные объявления от студии будут приходить прямо в этот чат. Условия договора и ссылка на каталог — в <b>💼 Кабинете агента</b> 👇`,
       parse_mode: 'HTML',
       reply_markup: getClientKeyboard(true)
     });
@@ -526,7 +526,10 @@ async function sendClientWelcome(chatId, firstName = '') {
       reply_markup: {
         inline_keyboard: [
           [{ text: '💼 Открыть Кабинет агента', callback_data: 'ag:cabinet' }],
-          [{ text: '➕ Передать заявку клиента', callback_data: 'ag:lead' }],
+          [
+            { text: '📄 Договор и условия', callback_data: 'ag:contract' },
+            { text: '🔗 Ссылка клиенту', callback_data: 'ag:share_link' }
+          ],
           [
             { text: '🌐 Открыть сайт', url: siteUrl },
             { text: '💬 Менеджер', url: `https://t.me/${contacts.tgUser}` }
@@ -750,61 +753,43 @@ async function sendAgentProgramInfo(chatId, forceTermsOnly = false) {
 }
 
 async function sendAgentCabinet(chatId, editMessageId = null) {
-  const agent = await getAgentByChatId(chatId);
+  const [agent, contacts] = await Promise.all([
+    getAgentByChatId(chatId),
+    getStudioContacts()
+  ]);
   if (!agent || agent.status !== 'approved') {
     await sendAgentProgramInfo(chatId);
     return;
   }
 
-  const monthStart = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
-
-  const agentOrders = await Order.find({ agentChatId: String(chatId) })
-    .select('status totalAmount createdAt')
-    .lean();
-
-  const totalValid = agentOrders.filter((o) => o.status !== 'cancelled').length;
-  const activeCount = agentOrders.filter((o) => ['new', 'processing', 'shipped'].includes(o.status)).length;
-  const monthCompletedOrders = agentOrders.filter(
-    (o) => o.status === 'completed' && o.createdAt && new Date(o.createdAt) >= monthStart
-  );
-  const monthCompleted = monthCompletedOrders.length;
-  const monthRevenue = monthCompletedOrders.reduce((s, o) => s + (Number(o.totalAmount) || 0), 0);
-
-  const tier = getEffectiveAgentRate(agent, monthCompleted);
-  const estReward = Math.round((monthRevenue * tier.percent) / 100);
-  const progressLine = tier.isCustom
-    ? `⭐ Для вас установлена <b>персональная ставка ${tier.percent}%</b>`
-    : tier.nextTarget
-      ? `📈 До ставки <b>${tier.nextPercent}%</b> осталось: <b>${Math.max(0, tier.nextTarget - monthCompleted)}</b> вып. заказов`
-      : `🏆 Вы на максимальной ставке <b>20%</b> и участвуете в розыгрыше приза месяца!`;
+  const hasCustomRate = typeof agent.commissionRate === 'number' && !Number.isNaN(agent.commissionRate) && agent.commissionRate > 0;
+  const rateText = hasCustomRate
+    ? `⭐ <b>${agent.commissionRate}%</b> (персональная ставка)`
+    : `<b>12% – 20%</b> (по условиям договора)`;
+  const sinceStr = agent.approvedAt
+    ? new Date(agent.approvedAt).toLocaleDateString('ru-RU')
+    : new Date(agent.createdAt || Date.now()).toLocaleDateString('ru-RU');
 
   const text =
-    `💼 <b>Кабинет торгового агента</b>\n\n` +
+    `💼 <b>Кабинет торгового агента Memory Print</b>\n\n` +
     `<blockquote>` +
     `👤 <b>Агент:</b> ${escapeHtml(agent.fullName)}\n` +
     `📍 <b>Город:</b> ${escapeHtml(agent.city || 'г. Бухара')}\n` +
-    `${tier.icon} <b>Уровень:</b> ${tier.title} (<b>${tier.percent}%</b>)` +
+    `📞 <b>Телефон:</b> <code>${escapeHtml(agent.phone)}</code>\n` +
+    `✅ <b>Статус:</b> Активен (с ${escapeHtml(sinceStr)})\n` +
+    `💰 <b>Ваша ставка:</b> ${rateText}` +
     `</blockquote>\n\n` +
-    `<b>Статистика за этот месяц:</b>\n` +
-    `• ✅ Выполнено заказов: <b>${monthCompleted}</b>\n` +
-    `• ⏳ В работе сейчас: <b>${activeCount}</b>\n` +
-    `• 📊 Всего передано заявок: <b>${totalValid}</b>\n` +
-    (monthRevenue > 0
-      ? `• 💵 Оборот (выполн.): <b>${fmtSum(monthRevenue)}</b>\n` +
-        `• 💰 Расчётная комиссия (${tier.percent}%): <b>${fmtSum(estReward)}</b>\n`
-      : '') +
-    `\n${progressLine}`;
+    `📢 Все важные новости, акции и объявления для агентов автоматически приходят в этот чат.\n` +
+    `Нажмите <b>«🔗 Ссылка для клиента»</b>, чтобы получить готовое сообщение с каталогом для пересылки.`;
 
   const kb = {
     inline_keyboard: [
-      [{ text: '➕ Передать заявку клиента', callback_data: 'ag:lead' }],
+      [{ text: '📄 Договор и условия работы', callback_data: 'ag:contract' }],
+      [{ text: '🔗 Ссылка на каталог для клиента', callback_data: 'ag:share_link' }],
       [
-        { text: `📋 Мои заявки (${totalValid})`, callback_data: 'ag:leads:0' },
+        { text: '💬 Написать менеджеру', url: `https://t.me/${contacts.tgUser}` },
         { text: '🔄 Обновить', callback_data: 'ag:cabinet_refresh' }
-      ],
-      [{ text: '📖 Условия программы (12%–20%)', callback_data: 'ag:terms' }]
+      ]
     ]
   };
 
@@ -824,6 +809,76 @@ async function sendAgentCabinet(chatId, editMessageId = null) {
       reply_markup: kb
     });
   }
+}
+
+async function sendAgentContract(chatId, editMessageId = null) {
+  const [agent, contacts] = await Promise.all([
+    getAgentByChatId(chatId),
+    getStudioContacts()
+  ]);
+  if (!agent || agent.status !== 'approved') {
+    await sendAgentProgramInfo(chatId);
+    return;
+  }
+
+  const hasCustomRate = typeof agent.commissionRate === 'number' && !Number.isNaN(agent.commissionRate) && agent.commissionRate > 0;
+  const rateLine = hasCustomRate
+    ? `• <b>Ваша персональная ставка:</b> <b>${agent.commissionRate}%</b> с каждого оплаченного заказа`
+    : `• 🥉 <b>12%</b> — Начинающий агент (с 1-го заказа)\n` +
+      `• 🥈 <b>15%</b> — Активный агент (от 15 заказов в месяц)\n` +
+      `• 🥇 <b>20%</b> — Топ-агент VIP (от 30 заказов в месяц)`;
+
+  const text =
+    `📄 <b>Договор и условия сотрудничества — Memory Print</b>\n\n` +
+    `<b>1. Стороны и статус</b>\n` +
+    `Агент <b>${escapeHtml(agent.fullName)}</b> (${escapeHtml(agent.city || 'г. Бухара')}) является официальным партнёром студии <b>Memory Print</b>.\n\n` +
+    `<b>2. Комиссионное вознаграждение</b>\n` +
+    `${rateLine}\n` +
+    `• 🏆 <b>Ежемесячный приз</b> лучшему агенту по итогам месяца.\n\n` +
+    `<b>3. Порядок работы</b>\n` +
+    `• Агент самостоятельно привлекает клиентов и передаёт заказ менеджеру студии.\n` +
+    `• Цены фиксируются по актуальному прайс-листу на сайте Memory Print.\n` +
+    `• Выплата комиссии производится после оплаты и подтверждения заказа.\n\n` +
+    `<b>4. Куратор агентов</b>\n` +
+    `✈️ @${escapeHtml(contacts.tgUser)}  ·  📞 <code>${escapeHtml(contacts.phoneDisp)}</code>`;
+
+  const kb = {
+    inline_keyboard: [
+      [{ text: '💬 Задать вопрос менеджеру', url: `https://t.me/${contacts.tgUser}` }],
+      [{ text: '↩️ Вернуться в Кабинет агента', callback_data: 'ag:cabinet' }]
+    ]
+  };
+
+  if (editMessageId) {
+    await tgApiRequest('editMessageText', {
+      chat_id: chatId,
+      message_id: editMessageId,
+      text,
+      parse_mode: 'HTML',
+      reply_markup: kb
+    });
+  } else {
+    await tgApiRequest('sendMessage', {
+      chat_id: chatId,
+      text,
+      parse_mode: 'HTML',
+      reply_markup: kb
+    });
+  }
+}
+
+async function sendAgentShareLink(chatId) {
+  const siteUrl = getPublicSiteUrl();
+  await tgApiRequest('sendMessage', {
+    chat_id: chatId,
+    text:
+      `🌸 <b>Memory Print — типография и студия фотоподарков</b>\n\n` +
+      `Фотокниги, полароиды, подарочные боксы, визитки, календари и индивидуальная печать от 1 штуки.\n\n` +
+      `👇 Смотрите каталог и цены на сайте:\n` +
+      `${siteUrl}`,
+    parse_mode: 'HTML',
+    disable_web_page_preview: false
+  });
 }
 
 async function sendAgentLeads(chatId, page = 0, editMessageId = null) {
@@ -1305,6 +1360,7 @@ async function renderAdminAgentsList(chatId, filter = 'approved', page = 0, edit
   ];
 
   const kbRows = [
+    [{ text: `📢 Отправить объявление агентам (${approvedCnt})`, callback_data: 'agbc:start' }],
     [
       { text: `${filter === 'approved' ? '• ' : ''}✅ Активные (${approvedCnt})`, callback_data: 'agl:approved:0' },
       { text: `${filter === 'pending' ? '• ' : ''}⏳ Заявки (${pendingCnt})`, callback_data: 'agl:pending:0' },
@@ -1362,29 +1418,14 @@ async function renderAdminAgentCard(chatId, targetChatId, editMessageId = null) 
     return;
   }
 
-  const monthStart = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
-
-  const orders = await Order.find({ agentChatId: String(targetChatId) })
-    .select('status totalAmount createdAt')
-    .lean();
-
-  const totalValid = orders.filter((o) => o.status !== 'cancelled').length;
-  const activeCount = orders.filter((o) => ['new', 'processing', 'shipped'].includes(o.status)).length;
-  const monthCompletedOrders = orders.filter(
-    (o) => o.status === 'completed' && o.createdAt && new Date(o.createdAt) >= monthStart
-  );
-  const monthCompleted = monthCompletedOrders.length;
-  const monthRevenue = monthCompletedOrders.reduce((s, o) => s + (Number(o.totalAmount) || 0), 0);
-
-  const tier = getEffectiveAgentRate(agent, monthCompleted);
-  const estReward = Math.round((monthRevenue * tier.percent) / 100);
   const st = AGENT_STATUS_META[agent.status] || AGENT_STATUS_META.pending;
-
-  const rateDesc = tier.isCustom
-    ? `<b>${tier.percent}%</b> (⭐ персональная, задана админом)`
-    : `<b>${tier.percent}%</b> (авто: ${tier.title})`;
+  const hasCustomRate = typeof agent.commissionRate === 'number' && !Number.isNaN(agent.commissionRate) && agent.commissionRate > 0;
+  const rateDesc = hasCustomRate
+    ? `<b>${agent.commissionRate}%</b> (⭐ персональная ставка)`
+    : `<b>12%–20%</b> (авто по договору)`;
+  const sinceStr = agent.approvedAt
+    ? new Date(agent.approvedAt).toLocaleDateString('ru-RU')
+    : '';
 
   const tgHandle = String(agent.username || '').trim().replace(/^@/, '');
   const infoLines = [
@@ -1393,19 +1434,14 @@ async function renderAdminAgentCard(chatId, targetChatId, editMessageId = null) 
     `📞 <b>Телефон:</b> <code>${escapeHtml(agent.phone)}</code>`
   ];
   if (tgHandle) infoLines.push(`✈️ <b>Telegram:</b> @${escapeHtml(tgHandle)}`);
-  infoLines.push(`${st.icon} <b>Статус:</b> ${st.label}`);
+  infoLines.push(`${st.icon} <b>Статус:</b> ${st.label}${sinceStr ? ` (с ${escapeHtml(sinceStr)})` : ''}`);
   infoLines.push(`💰 <b>Ставка:</b> ${rateDesc}`);
   if (agent.lastActiveAt) infoLines.push(`🕒 <b>Был в сети:</b> ${escapeHtml(fmtTime(agent.lastActiveAt))}`);
   if (agent.adminNote) infoLines.push(`📝 <b>Заметка:</b> ${escapeHtml(agent.adminNote)}`);
 
   const text =
     `🤝 <b>Карточка торгового агента</b>\n\n` +
-    `<blockquote>${infoLines.join('\n')}</blockquote>\n\n` +
-    `<b>Показатели за этот месяц:</b>\n` +
-    `• ✅ Выполнено заказов: <b>${monthCompleted}</b>\n` +
-    `• ⏳ В работе: <b>${activeCount}</b>  ·  Всего заявок: <b>${totalValid}</b>\n` +
-    `• 💵 Оборот (выполн.): <b>${fmtSum(monthRevenue)}</b>\n` +
-    `• 💸 К выплате (${tier.percent}%): <b>${fmtSum(estReward)}</b>`;
+    `<blockquote>${infoLines.join('\n')}</blockquote>`;
 
   const kbRows = [];
 
@@ -1416,7 +1452,7 @@ async function renderAdminAgentCard(chatId, targetChatId, editMessageId = null) 
     ]);
   }
 
-  const isAuto = !(typeof agent.commissionRate === 'number' && agent.commissionRate > 0);
+  const isAuto = !hasCustomRate;
   const rateBtn = (val, label) => {
     const active = val === 'auto' ? isAuto : !isAuto && agent.commissionRate === val;
     return {
@@ -1436,13 +1472,11 @@ async function renderAdminAgentCard(chatId, targetChatId, editMessageId = null) 
     { text: '📝 Заметка', callback_data: `agnote:${agent.chatId}` }
   ]);
 
-  const manageRow = [{ text: `📦 Заказы агента (${totalValid})`, callback_data: `agord:${agent.chatId}:0` }];
   if (agent.status === 'approved') {
-    manageRow.push({ text: '🚫 Заблокировать', callback_data: `agst:${agent.chatId}:blocked` });
+    kbRows.push([{ text: '🚫 Заблокировать агента', callback_data: `agst:${agent.chatId}:blocked` }]);
   } else if (agent.status === 'blocked' || agent.status === 'rejected') {
-    manageRow.push({ text: '✅ Активировать', callback_data: `agst:${agent.chatId}:approved` });
+    kbRows.push([{ text: '✅ Активировать агента', callback_data: `agst:${agent.chatId}:approved` }]);
   }
-  kbRows.push(manageRow);
 
   const contactRow = [];
   const digits = String(agent.phone || '').replace(/\D/g, '');
@@ -1470,6 +1504,92 @@ async function renderAdminAgentCard(chatId, targetChatId, editMessageId = null) 
   } else {
     await tgApiRequest('sendMessage', payload);
   }
+}
+
+async function startAgentBroadcast(chatId) {
+  const activeCount = await Agent.countDocuments({ status: 'approved' });
+  if (activeCount === 0) {
+    await tgApiRequest('sendMessage', {
+      chat_id: chatId,
+      text: '📢 Пока нет активных одобренных агентов для рассылки.',
+      reply_markup: ADMIN_REPLY_KEYBOARD
+    });
+    return;
+  }
+  adminSessions.set(chatId, { step: 'agent_broadcast_compose' });
+  await tgApiRequest('sendMessage', {
+    chat_id: chatId,
+    text:
+      `📢 <b>Новое объявление для всех агентов (${activeCount} чел.)</b>\n\n` +
+      `Отправьте <b>текст объявления</b> или <b>фото с подписью</b>.\n` +
+      `После этого вы сможете проверить предпросмотр перед отправкой.`,
+    parse_mode: 'HTML',
+    reply_markup: {
+      keyboard: [[{ text: '❌ Отмена' }]],
+      resize_keyboard: true
+    }
+  });
+}
+
+async function executeAgentBroadcast(adminChatId, draft, confirmMsgId = null) {
+  const agents = await Agent.find({ status: 'approved' }).select('chatId').lean();
+  if (!agents.length) {
+    await tgApiRequest('sendMessage', {
+      chat_id: adminChatId,
+      text: 'Нет активных агентов для рассылки.',
+      reply_markup: ADMIN_REPLY_KEYBOARD
+    });
+    return;
+  }
+
+  if (confirmMsgId) {
+    await tgApiRequest('editMessageText', {
+      chat_id: adminChatId,
+      message_id: confirmMsgId,
+      text: `⏳ Рассылка объявления (${agents.length} агентам)...`
+    }).catch(() => {});
+  }
+
+  let sent = 0;
+  let failed = 0;
+  const header = '📢 <b>Объявление от Memory Print</b>';
+  const bodyHtml = draft.text ? `\n\n${escapeHtml(draft.text)}` : '';
+  const fullHtml = `${header}${bodyHtml}`;
+
+  for (const ag of agents) {
+    try {
+      let res;
+      if (draft.photoFileId) {
+        res = await tgApiRequest('sendPhoto', {
+          chat_id: ag.chatId,
+          photo: draft.photoFileId,
+          caption: fullHtml.slice(0, 1020),
+          parse_mode: 'HTML'
+        });
+      } else {
+        res = await tgApiRequest('sendMessage', {
+          chat_id: ag.chatId,
+          text: fullHtml,
+          parse_mode: 'HTML'
+        });
+      }
+      if (res && res.ok) sent += 1;
+      else failed += 1;
+    } catch {
+      failed += 1;
+    }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+
+  await tgApiRequest('sendMessage', {
+    chat_id: adminChatId,
+    text:
+      `✅ <b>Рассылка завершена!</b>\n\n` +
+      `• 📬 Доставлено: <b>${sent}</b> из <b>${agents.length}</b>` +
+      (failed > 0 ? `\n• ⚠️ Не доставлено: <b>${failed}</b>` : ''),
+    parse_mode: 'HTML',
+    reply_markup: ADMIN_REPLY_KEYBOARD
+  });
 }
 
 async function renderAdminAgentOrders(chatId, targetChatId, page = 0, editMessageId = null) {
@@ -1669,7 +1789,7 @@ async function handleOrderSearch(chatId, rawQuery) {
   });
 }
 
-async function handleAdminMessage(chatId, text) {
+async function handleAdminMessage(chatId, text, rawMsg = null) {
   const t = String(text || '').trim();
 
   if (t === '/client') {
@@ -1738,6 +1858,45 @@ async function handleAdminMessage(chatId, text) {
         }).catch(() => {});
       }
       await renderAdminAgentCard(chatId, aSess.targetChatId);
+      return;
+    }
+
+    if (aSess.step === 'agent_broadcast_compose') {
+      const photos = Array.isArray(rawMsg?.photo) ? rawMsg.photo : [];
+      const photoFileId = photos.length ? photos[photos.length - 1].file_id : '';
+      if (!t && !photoFileId) {
+        await tgApiRequest('sendMessage', {
+          chat_id: chatId,
+          text: 'Отправьте текст объявления или фото с подписью (либо нажмите «❌ Отмена»).'
+        });
+        return;
+      }
+      const activeCount = await Agent.countDocuments({ status: 'approved' });
+      adminSessions.set(chatId, {
+        step: 'agent_broadcast_ready',
+        draft: { text: t, photoFileId }
+      });
+
+      const previewText =
+        `📢 <b>Предпросмотр объявления</b>\n` +
+        `Получателей: <b>${activeCount}</b> активных агентов\n\n` +
+        `<blockquote>📢 <b>Объявление от Memory Print</b>` +
+        (t ? `\n\n${escapeHtml(t)}` : '') +
+        `</blockquote>` +
+        (photoFileId ? `\n🖼 <i>К объявлению прикреплено фото</i>` : '') +
+        `\n\nОтправить всем активным агентам?`;
+
+      await tgApiRequest('sendMessage', {
+        chat_id: chatId,
+        text: previewText,
+        parse_mode: 'HTML',
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: `✅ Отправить всем (${activeCount})`, callback_data: 'agbc:confirm' }],
+            [{ text: '❌ Отмена', callback_data: 'agbc:cancel' }]
+          ]
+        }
+      });
       return;
     }
 
@@ -1814,6 +1973,12 @@ async function handleAdminMessage(chatId, text) {
     return;
   }
 
+  if (t === '/broadcast' || t === '📢 Объявление агентам') {
+    awaitingSearch.delete(chatId);
+    await startAgentBroadcast(chatId);
+    return;
+  }
+
   if (t === '🔍 Поиск заказа' || t === '/search') {
     awaitingSearch.add(chatId);
     await tgApiRequest('sendMessage', {
@@ -1856,6 +2021,8 @@ async function handleCallbackQuery(cb) {
       data === 'ag:apply' ||
       data === 'ag:cabinet' ||
       data === 'ag:cabinet_refresh' ||
+      data === 'ag:contract' ||
+      data === 'ag:share_link' ||
       data === 'ag:lead' ||
       data.startsWith('ag:leads:')
     ) {
@@ -1870,6 +2037,10 @@ async function handleCallbackQuery(cb) {
         await sendAgentCabinet(chatId, cb.message?.photo ? null : msgId);
       } else if (data === 'ag:cabinet_refresh') {
         await sendAgentCabinet(chatId, msgId);
+      } else if (data === 'ag:contract') {
+        await sendAgentContract(chatId, cb.message?.photo ? null : msgId);
+      } else if (data === 'ag:share_link') {
+        await sendAgentShareLink(chatId);
       } else if (data === 'ag:lead') {
         await startAgentLeadFlow(chatId);
       } else if (data.startsWith('ag:leads:')) {
@@ -1887,6 +2058,45 @@ async function handleCallbackQuery(cb) {
         text: 'Доступ только для администраторов',
         show_alert: true
       });
+      return;
+    }
+
+    if (data === 'agbc:start') {
+      await startAgentBroadcast(chatId);
+      await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data === 'agbc:cancel') {
+      adminSessions.delete(chatId);
+      await tgApiRequest('editMessageText', {
+        chat_id: chatId,
+        message_id: msgId,
+        text: '❌ Рассылка отменена.'
+      }).catch(() => {});
+      await tgApiRequest('sendMessage', {
+        chat_id: chatId,
+        text: 'Возврат в главное меню.',
+        reply_markup: ADMIN_REPLY_KEYBOARD
+      });
+      await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data === 'agbc:confirm') {
+      const aSess = adminSessions.get(chatId);
+      if (!aSess || aSess.step !== 'agent_broadcast_ready' || !aSess.draft) {
+        await tgApiRequest('answerCallbackQuery', {
+          callback_query_id: cb.id,
+          text: 'Черновик объявления устарел, начните заново',
+          show_alert: true
+        });
+        return;
+      }
+      const draft = aSess.draft;
+      adminSessions.delete(chatId);
+      await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id, text: 'Отправляю...' });
+      await executeAgentBroadcast(chatId, draft, msgId);
       return;
     }
 
@@ -2188,7 +2398,9 @@ function startBotPolling() {
           const txt = String(msg.text || msg.caption || '').trim();
 
           if (isAdminChat(cid) && !adminInClientMode.has(cid)) {
-            if (txt) await handleAdminMessage(cid, txt);
+            if (txt || (Array.isArray(msg.photo) && msg.photo.length)) {
+              await handleAdminMessage(cid, txt, msg);
+            }
           } else {
             await handleClientMessage(msg);
           }
