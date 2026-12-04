@@ -35,11 +35,9 @@ const ADMIN_REPLY_KEYBOARD = {
 function getClientKeyboard(isApprovedAgent = false) {
   return {
     keyboard: [
-      [{ text: '🌐 Открыть сайт' }, { text: '📦 Статус заказа' }],
-      [
-        { text: '💬 Написать менеджеру' },
-        { text: isApprovedAgent ? '💼 Кабинет агента' : '🤝 Стать агентом' }
-      ]
+      [{ text: '✨ Сделать заказ' }, { text: '🌐 Открыть сайт' }],
+      [{ text: '📦 Статус заказа' }, { text: '💬 Написать менеджеру' }],
+      [{ text: isApprovedAgent ? '💼 Кабинет агента' : '🤝 Стать агентом' }]
     ],
     resize_keyboard: true,
     is_persistent: true
@@ -531,7 +529,7 @@ async function sendClientWelcome(chatId, firstName = '') {
             { text: '🔗 Ссылка клиенту', callback_data: 'ag:share_link' }
           ],
           [
-            { text: '🌐 Открыть сайт', url: siteUrl },
+            { text: '🌐 Открыть сайт', callback_data: 'cl:site_soon' },
             { text: '💬 Менеджер', url: `https://t.me/${contacts.tgUser}` }
           ]
         ]
@@ -549,6 +547,7 @@ async function sendClientWelcome(chatId, firstName = '') {
   const text =
     `🌸 <b>Memory Print</b> — типография и студия фотоподарков\n\n` +
     `${hi}\n` +
+    `• ✨ Быстро <b>оформить заказ</b> прямо в этом боте\n` +
     `• 🌐 Весь каталог и цены — на нашем сайте\n` +
     `• 📦 Проверить статус заказа по номеру <code>MP-...</code>\n` +
     `• 💬 Быстрая связь с менеджером\n` +
@@ -564,7 +563,8 @@ async function sendClientWelcome(chatId, firstName = '') {
   });
 
   const inlineRows = [
-    [{ text: '🌐 Открыть сайт Memory Print', url: siteUrl }],
+    [{ text: '✨ Сделать заказ', callback_data: 'cl:order' }],
+    [{ text: '🌐 Открыть сайт Memory Print', callback_data: 'cl:site_soon' }],
     [{ text: '💬 Написать менеджеру', url: `https://t.me/${contacts.tgUser}` }],
     [{ text: '🤝 Стать агентом (12%–20%)', callback_data: 'ag:info' }]
   ];
@@ -578,17 +578,14 @@ async function sendClientWelcome(chatId, firstName = '') {
 }
 
 async function sendClientSiteLink(chatId) {
-  const siteUrl = getPublicSiteUrl();
   await tgApiRequest('sendMessage', {
     chat_id: chatId,
     text:
-      `🌐 <b>Сайт Memory Print</b>\n\n` +
-      `Весь актуальный каталог, прайс-лист, фото товаров и оформление заказа доступны на нашем сайте:\n` +
-      `<a href="${siteUrl}">${escapeHtml(siteUrl)}</a>`,
+      `🚀 <b>Сайт Memory Print — скоро будет!</b>\n\n` +
+      `Мы готовим наш сайт к запуску. А оформить заказ вы можете уже сейчас прямо здесь в боте 👇`,
     parse_mode: 'HTML',
-    disable_web_page_preview: false,
     reply_markup: {
-      inline_keyboard: [[{ text: '🌐 Перейти в магазин', url: siteUrl }]]
+      inline_keyboard: [[{ text: '✨ Сделать заказ', callback_data: 'cl:order' }]]
     }
   });
 }
@@ -614,7 +611,7 @@ async function sendClientContacts(chatId) {
     ],
     [
       { text: '📸 Instagram', url: `https://instagram.com/${c.igUser}` },
-      { text: '🌐 Открыть сайт', url: siteUrl }
+      { text: '🌐 Открыть сайт', callback_data: 'cl:site_soon' }
     ]
   ];
 
@@ -935,6 +932,22 @@ async function sendAgentLeads(chatId, page = 0, editMessageId = null) {
   }
 }
 
+async function startClientOrderFlow(chatId) {
+  clientSessions.set(chatId, { step: 'order_details' });
+  await tgApiRequest('sendMessage', {
+    chat_id: chatId,
+    text:
+      `✨ <b>Оформление заказа в Memory Print</b>\n\n` +
+      `Шаг 1 из 3: напишите, <b>что вы хотите заказать</b> (товар, размер, количество, надпись или пожелания).\n` +
+      `📷 Вы также можете <b>прикрепить фото</b> примера или макета с подписью!`,
+    parse_mode: 'HTML',
+    reply_markup: {
+      keyboard: [[{ text: '❌ Отмена' }]],
+      resize_keyboard: true
+    }
+  });
+}
+
 async function startAgentApplyFlow(chatId) {
   const existing = await getAgentByChatId(chatId);
   if (existing?.status === 'approved') {
@@ -1042,6 +1055,123 @@ async function handleClientMessage(msg) {
     if (sess.step === 'track') {
       clientSessions.delete(chatId);
       await handleClientOrderTrack(chatId, t);
+      return;
+    }
+
+    if (sess.step === 'order_details') {
+      const photos = Array.isArray(msg.photo) ? msg.photo : [];
+      const photoFileId = photos.length ? photos[photos.length - 1].file_id : '';
+      if (!t && !photoFileId) {
+        await tgApiRequest('sendMessage', {
+          chat_id: chatId,
+          text: 'Напишите текстом, что хотите заказать, или отправьте фото с подписью.'
+        });
+        return;
+      }
+      sess.details = t || 'Фото-пример прикреплено клиентом';
+      sess.photoFileId = photoFileId;
+      sess.step = 'order_city';
+      clientSessions.set(chatId, sess);
+
+      await tgApiRequest('sendMessage', {
+        chat_id: chatId,
+        text: '📍 Шаг 2 из 3: укажите ваш <b>город</b> (выберите кнопкой ниже или напишите вручную):',
+        parse_mode: 'HTML',
+        reply_markup: {
+          keyboard: [
+            [{ text: 'г. Бухара' }, { text: 'г. Ташкент' }],
+            [{ text: 'г. Самарканд' }, { text: 'г. Навои' }],
+            [{ text: '❌ Отмена' }]
+          ],
+          resize_keyboard: true
+        }
+      });
+      return;
+    }
+
+    if (sess.step === 'order_city') {
+      if (!t || t.length < 2) {
+        await tgApiRequest('sendMessage', { chat_id: chatId, text: 'Пожалуйста, укажите ваш город.' });
+        return;
+      }
+      sess.city = t;
+      sess.step = 'order_phone';
+      clientSessions.set(chatId, sess);
+
+      await tgApiRequest('sendMessage', {
+        chat_id: chatId,
+        text: '📞 Шаг 3 из 3: отправьте ваш <b>номер телефона</b> (нажмите кнопку ниже или введите вручную):',
+        parse_mode: 'HTML',
+        reply_markup: {
+          keyboard: [
+            [{ text: '📱 Отправить мой номер', request_contact: true }],
+            [{ text: '❌ Отмена' }]
+          ],
+          resize_keyboard: true
+        }
+      });
+      return;
+    }
+
+    if (sess.step === 'order_phone') {
+      const phoneRaw = contactPhone || t;
+      const digits = phoneRaw.replace(/\D/g, '');
+      if (digits.length < 9) {
+        await tgApiRequest('sendMessage', {
+          chat_id: chatId,
+          text: 'Укажите корректный номер телефона (минимум 9 цифр) или нажмите «📱 Отправить мой номер».'
+        });
+        return;
+      }
+      const phone = phoneRaw.startsWith('+')
+        ? phoneRaw
+        : `+${digits.startsWith('998') ? digits : `998${digits.slice(-9)}`}`;
+      const customerName =
+        [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(' ') || 'Клиент (Telegram)';
+      const orderNumber = `MP-${String(Date.now()).slice(-6)}`;
+
+      const created = await Order.create({
+        orderNumber,
+        customerName,
+        phone,
+        telegram: username,
+        city: sess.city || 'г. Бухара',
+        deliveryMethod: '',
+        isCustomDesign: true,
+        customDetails: sess.details || '',
+        items: [{ title: 'Заказ из Telegram-бота', variant: 'Индивидуальный', price: 0, qty: 1 }],
+        totalAmount: 0,
+        channel: 'telegram_bot',
+        status: 'new'
+      });
+
+      const attachedPhotoId = sess.photoFileId || '';
+      clientSessions.delete(chatId);
+      const agent = await getAgentByChatId(chatId);
+
+      await tgApiRequest('sendMessage', {
+        chat_id: chatId,
+        text:
+          `✅ <b>Заказ <code>${orderNumber}</code> принят!</b>\n\n` +
+          `Наш менеджер уже получил вашу заявку и скоро свяжется с вами для уточнения деталей.\n` +
+          `Проверить статус заказа можно в любой момент по кнопке <b>«📦 Статус заказа»</b>.`,
+        parse_mode: 'HTML',
+        reply_markup: getClientKeyboard(agent?.status === 'approved')
+      });
+
+      notifyOrder(created.toObject()).catch(() => {});
+      if (attachedPhotoId && CHAT_IDS.length) {
+        Promise.allSettled(
+          CHAT_IDS.map((cid) =>
+            tgApiRequest('sendPhoto', {
+              chat_id: cid,
+              photo: attachedPhotoId,
+              caption: `📷 Фото к заказу <code>${orderNumber}</code> (${escapeHtml(customerName)})`,
+              parse_mode: 'HTML'
+            })
+          )
+        ).catch(() => {});
+      }
       return;
     }
 
@@ -1187,6 +1317,10 @@ async function handleClientMessage(msg) {
   }
 
   // Кнопки главного минималистичного меню
+  if (t === '✨ Сделать заказ' || t === '/order') {
+    await startClientOrderFlow(chatId);
+    return;
+  }
   if (t === '🌐 Открыть сайт' || t === '/site') {
     await sendClientSiteLink(chatId);
     return;
@@ -2047,6 +2181,18 @@ async function handleCallbackQuery(cb) {
 
   try {
     // 1. Клиентские и агентские коллбэки (доступны обычным пользователям)
+    if (data === 'cl:order') {
+      await startClientOrderFlow(chatId);
+      await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data === 'cl:site_soon') {
+      await sendClientSiteLink(chatId);
+      await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id });
+      return;
+    }
+
     if (data === 'cl:contacts') {
       await sendClientContacts(chatId);
       await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id });
@@ -2410,6 +2556,7 @@ function startBotPolling() {
   tgApiRequest('setMyCommands', {
     commands: [
       { command: 'start', description: 'Главное меню' },
+      { command: 'order', description: 'Сделать заказ' },
       { command: 'track', description: 'Проверить статус заказа' },
       { command: 'agent', description: 'Стать агентом / Кабинет агента' },
       { command: 'contacts', description: 'Написать менеджеру' }
