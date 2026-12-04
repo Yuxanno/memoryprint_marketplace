@@ -451,7 +451,7 @@ async function notifyOrder(order) {
 // КЛИЕНТСКИЙ РЕЖИМ: МИНИМАЛИЗМ-ВИЗИТКА + КАБИНЕТ ТОРГОВОГО АГЕНТА (12%–20%)
 // ==========================================================================
 function getPublicSiteUrl() {
-  return SITE_URL || 'http://189.74.101.30';
+  return SITE_URL || 'https://memoryprint.uz';
 }
 
 async function getStudioContacts() {

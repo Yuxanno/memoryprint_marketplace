@@ -14,12 +14,16 @@ const crypto = require('crypto');
 const multer = require('multer');
 
 const store = require('./models/db');
+const { Product } = require('./models/schemas');
 const telegramBot = require('./services/telegramBot');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const SITE_URL = String(process.env.SITE_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
+const CANONICAL_ORIGIN = /^https?:\/\/(?!localhost|127\.0\.0\.1|\d+\.\d+\.\d+\.\d+)/i.test(SITE_URL)
+  ? SITE_URL
+  : 'https://memoryprint.uz';
 
 const ADMIN_LOGIN = process.env.ADMIN_LOGIN || 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'memoryprint2026';
@@ -63,6 +67,75 @@ app.use('/vendor/lucide', express.static(path.join(__dirname, 'node_modules', 'l
 app.use('/vendor/confetti', express.static(path.join(__dirname, 'node_modules', 'canvas-confetti', 'dist'), { maxAge: '7d' }));
 app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
 app.use('/catalog', express.static(path.join(__dirname, 'public', 'catalog'), { maxAge: '7d' }));
+
+// SEO: robots.txt & динамический sitemap.xml для Google и Яндекс
+app.get('/robots.txt', (_req, res) => {
+  res.type('text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.send(
+    [
+      'User-agent: *',
+      'Allow: /',
+      'Disallow: /admin',
+      'Disallow: /admin/',
+      'Disallow: /api/',
+      '',
+      `Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`
+    ].join('\n')
+  );
+});
+
+app.get('/sitemap.xml', async (_req, res) => {
+  try {
+    const products = await Product.find({ active: { $ne: false } })
+      .select('_id updatedAt createdAt')
+      .sort({ order: 1, updatedAt: -1 })
+      .lean();
+
+    const today = new Date().toISOString().split('T')[0];
+    const staticUrls = [
+      { loc: `${CANONICAL_ORIGIN}/`, lastmod: today, changefreq: 'daily', priority: '1.0' },
+      { loc: `${CANONICAL_ORIGIN}/catalog`, lastmod: today, changefreq: 'daily', priority: '0.9' },
+      { loc: `${CANONICAL_ORIGIN}/prices`, lastmod: today, changefreq: 'weekly', priority: '0.9' },
+      { loc: `${CANONICAL_ORIGIN}/contacts`, lastmod: today, changefreq: 'monthly', priority: '0.7' }
+    ];
+
+    const productUrls = products.map((p) => {
+      const dt = p.updatedAt || p.createdAt || new Date();
+      return {
+        loc: `${CANONICAL_ORIGIN}/product/${encodeURIComponent(String(p._id))}`,
+        lastmod: new Date(dt).toISOString().split('T')[0],
+        changefreq: 'weekly',
+        priority: '0.8'
+      };
+    });
+
+    const xmlItems = [...staticUrls, ...productUrls]
+      .map(
+        (u) =>
+          `  <url>\n` +
+          `    <loc>${u.loc}</loc>\n` +
+          `    <lastmod>${u.lastmod}</lastmod>\n` +
+          `    <changefreq>${u.changefreq}</changefreq>\n` +
+          `    <priority>${u.priority}</priority>\n` +
+          `  </url>`
+      )
+      .join('\n');
+
+    const xml =
+      `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+      `${xmlItems}\n` +
+      `</urlset>\n`;
+
+    res.type('application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.send(xml);
+  } catch (err) {
+    console.error('GET /sitemap.xml error:', err);
+    res.status(500).type('text/plain').send('Error generating sitemap');
+  }
+});
 
 // Dedicated clean page routes (placed before static so /catalog serves the Catalog page while /catalog/*.jpg serves images)
 app.get(['/', '/catalog', '/pdf', '/prices', '/delivery', '/contacts', '/product/:id'], (_req, res) => {
