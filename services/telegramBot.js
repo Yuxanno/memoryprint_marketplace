@@ -26,7 +26,7 @@ const ADMIN_REPLY_KEYBOARD = {
     [{ text: '🎨 Свой дизайн' }, { text: '📦 Обычные заказы' }],
     [{ text: '🆕 Новые заявки' }, { text: '✅ Выполненные' }],
     [{ text: '📊 Статистика' }, { text: '🔍 Поиск заказа' }],
-    [{ text: '🤝 Агенты' }, { text: '📝 Заявки агентов' }]
+    [{ text: '🤝 Агенты' }, { text: '📢 Объявление агентам' }]
   ],
   resize_keyboard: true,
   is_persistent: true
@@ -1360,7 +1360,6 @@ async function renderAdminAgentsList(chatId, filter = 'approved', page = 0, edit
   ];
 
   const kbRows = [
-    [{ text: `📢 Отправить объявление агентам (${approvedCnt})`, callback_data: 'agbc:start' }],
     [
       { text: `${filter === 'approved' ? '• ' : ''}✅ Активные (${approvedCnt})`, callback_data: 'agl:approved:0' },
       { text: `${filter === 'pending' ? '• ' : ''}⏳ Заявки (${pendingCnt})`, callback_data: 'agl:pending:0' },
@@ -1814,7 +1813,8 @@ async function handleAdminMessage(chatId, text, rawMsg = null) {
         `• ✅ <b>Выполненные</b> — архив завершённых заказов\n` +
         `• 📊 <b>Статистика</b> — сводка по заказам и выручке\n` +
         `• 🔍 <b>Поиск заказа</b> — ищет по всем заказам\n` +
-        `• 🤝 <b>Агенты</b> / 📝 <b>Заявки агентов</b> — список, одобрение и % ставки\n\n` +
+        `• 🤝 <b>Агенты</b> — список, заявки и % ставки\n` +
+        `• 📢 <b>Объявление агентам</b> — рассылка всем активным агентам\n\n` +
         `<i>Команда /client — посмотреть бот глазами клиента.</i>`,
       parse_mode: 'HTML',
       reply_markup: ADMIN_REPLY_KEYBOARD
@@ -1824,7 +1824,7 @@ async function handleAdminMessage(chatId, text, rawMsg = null) {
 
   // Обработка ввода админа (свой % или заметка для агента)
   const aSess = adminSessions.get(chatId);
-  if (aSess && !t.startsWith('/') && !['🎨 Свой дизайн', '📦 Обычные заказы', '🆕 Новые заявки', '✅ Выполненные', '📊 Статистика', '🔍 Поиск заказа', '🤝 Агенты', '📝 Заявки агентов'].includes(t)) {
+  if (aSess && !t.startsWith('/') && !['🎨 Свой дизайн', '📦 Обычные заказы', '🆕 Новые заявки', '✅ Выполненные', '📊 Статистика', '🔍 Поиск заказа', '🤝 Агенты', '📢 Объявление агентам'].includes(t)) {
     if (aSess.step === 'agent_custom_rate') {
       const cleaned = t.replace(',', '.').replace(/%/g, '').trim();
       const num = Number(cleaned);
