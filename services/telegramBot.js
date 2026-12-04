@@ -25,7 +25,8 @@ const ADMIN_REPLY_KEYBOARD = {
   keyboard: [
     [{ text: '🎨 Свой дизайн' }, { text: '📦 Обычные заказы' }],
     [{ text: '🆕 Новые заявки' }, { text: '✅ Выполненные' }],
-    [{ text: '📊 Статистика' }, { text: '🔍 Поиск заказа' }]
+    [{ text: '📊 Статистика' }, { text: '🔍 Поиск заказа' }],
+    [{ text: '🤝 Агенты' }, { text: '📝 Заявки агентов' }]
   ],
   resize_keyboard: true,
   is_persistent: true
@@ -48,6 +49,7 @@ function getClientKeyboard(isApprovedAgent = false) {
 // Состояния диалогов
 const awaitingSearch = new Set(); // админ ждёт поисковый запрос
 const adminInClientMode = new Set(); // если админ хочет посмотреть режим клиента (/client -> /admin)
+const adminSessions = new Map(); // chatId -> { step: 'agent_custom_rate' | 'agent_note', targetChatId }
 const clientSessions = new Map(); // chatId -> { step: 'track' | 'agent_name_city' | 'agent_phone' | 'lead_client' | 'lead_details', ... }
 
 function isAdminChat(chatId) {
@@ -472,6 +474,14 @@ async function getAgentByChatId(chatId) {
   }
 }
 
+async function touchAgentProfile(chatId, from) {
+  if (!chatId || !from) return;
+  const update = { lastActiveAt: new Date() };
+  if (from.username) update.username = `@${from.username}`;
+  if (from.first_name) update.telegramFirstName = String(from.first_name).trim();
+  await Agent.updateOne({ chatId: String(chatId) }, { $set: update }).catch(() => {});
+}
+
 function calcAgentTier(completedMonthCount) {
   const n = Number(completedMonthCount) || 0;
   if (n >= 30) {
@@ -491,7 +501,47 @@ async function sendClientWelcome(chatId, firstName = '') {
   ]);
   const isApproved = agent?.status === 'approved';
   const siteUrl = getPublicSiteUrl();
+
+  if (isApproved) {
+    const rateNote =
+      typeof agent.commissionRate === 'number' && agent.commissionRate > 0
+        ? `⭐ Ваша ставка: <b>${agent.commissionRate}%</b>`
+        : `📈 Ваша программа: <b>12%–20%</b>`;
+
+    await tgApiRequest('sendMessage', {
+      chat_id: chatId,
+      text:
+        `👋 <b>С возвращением, ${escapeHtml(agent.fullName)}!</b>\n\n` +
+        `Вы автоматически авторизованы как торговый агент <b>Memory Print</b>.\n` +
+        `${rateNote} · 📍 ${escapeHtml(agent.city || 'г. Бухара')}\n\n` +
+        `Передавайте заявки клиентов и следите за статистикой в <b>💼 Кабинете агента</b> 👇`,
+      parse_mode: 'HTML',
+      reply_markup: getClientKeyboard(true)
+    });
+
+    await tgApiRequest('sendMessage', {
+      chat_id: chatId,
+      text: '⚡️ <b>Быстрые действия агента:</b>',
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: '💼 Открыть Кабинет агента', callback_data: 'ag:cabinet' }],
+          [{ text: '➕ Передать заявку клиента', callback_data: 'ag:lead' }],
+          [
+            { text: '🌐 Открыть сайт', url: siteUrl },
+            { text: '💬 Менеджер', url: `https://t.me/${contacts.tgUser}` }
+          ]
+        ]
+      }
+    });
+    return;
+  }
+
   const hi = firstName ? `Привет, <b>${escapeHtml(firstName)}</b>!` : 'Добро пожаловать!';
+  const pendingNote =
+    agent?.status === 'pending'
+      ? `\n\n⏳ <i>Ваша заявка агента (${escapeHtml(agent.fullName)}) сохранена и находится на рассмотрении.</i>`
+      : '';
 
   const text =
     `🌸 <b>Memory Print</b> — типография и студия фотоподарков\n\n` +
@@ -499,24 +549,21 @@ async function sendClientWelcome(chatId, firstName = '') {
     `• 🌐 Весь каталог и цены — на нашем сайте\n` +
     `• 📦 Проверить статус заказа по номеру <code>MP-...</code>\n` +
     `• 💬 Быстрая связь с менеджером\n` +
-    `• 🤝 Партнёрская программа для агентов — <b>доход 12%–20%</b>\n\n` +
+    `• 🤝 Партнёрская программа для агентов — <b>доход 12%–20%</b>` +
+    `${pendingNote}\n\n` +
     `Выберите действие в меню ниже 👇`;
 
   await tgApiRequest('sendMessage', {
     chat_id: chatId,
     text,
     parse_mode: 'HTML',
-    reply_markup: getClientKeyboard(isApproved)
+    reply_markup: getClientKeyboard(false)
   });
 
   const inlineRows = [
     [{ text: '🌐 Открыть сайт Memory Print', url: siteUrl }],
     [{ text: '💬 Написать менеджеру', url: `https://t.me/${contacts.tgUser}` }],
-    [
-      isApproved
-        ? { text: '💼 Открыть Кабинет агента', callback_data: 'ag:cabinet' }
-        : { text: '🤝 Стать агентом (12%–20%)', callback_data: 'ag:info' }
-    ]
+    [{ text: '🤝 Стать агентом (12%–20%)', callback_data: 'ag:info' }]
   ];
 
   await tgApiRequest('sendMessage', {
@@ -612,6 +659,21 @@ async function handleClientOrderTrack(chatId, rawInput) {
   });
 }
 
+function getEffectiveAgentRate(agent, completedMonthCount) {
+  if (agent && typeof agent.commissionRate === 'number' && !Number.isNaN(agent.commissionRate) && agent.commissionRate > 0) {
+    return {
+      percent: agent.commissionRate,
+      isCustom: true,
+      icon: '⭐',
+      title: 'Персональная ставка',
+      nextTarget: null,
+      nextPercent: null
+    };
+  }
+  const autoTier = calcAgentTier(completedMonthCount);
+  return { ...autoTier, isCustom: false };
+}
+
 async function sendAgentProgramInfo(chatId, forceTermsOnly = false) {
   const [agent, contacts] = await Promise.all([
     getAgentByChatId(chatId),
@@ -620,6 +682,18 @@ async function sendAgentProgramInfo(chatId, forceTermsOnly = false) {
 
   if (!forceTermsOnly && agent?.status === 'approved') {
     await sendAgentCabinet(chatId);
+    return;
+  }
+
+  if (!forceTermsOnly && agent?.status === 'blocked') {
+    await tgApiRequest('sendMessage', {
+      chat_id: chatId,
+      text: `🚫 <b>Доступ к кабинету агента временно приостановлен.</b>\nСвяжитесь с менеджером для уточнения деталей.`,
+      parse_mode: 'HTML',
+      reply_markup: {
+        inline_keyboard: [[{ text: '💬 Написать менеджеру', url: `https://t.me/${contacts.tgUser}` }]]
+      }
+    });
     return;
   }
 
@@ -698,11 +772,13 @@ async function sendAgentCabinet(chatId, editMessageId = null) {
   const monthCompleted = monthCompletedOrders.length;
   const monthRevenue = monthCompletedOrders.reduce((s, o) => s + (Number(o.totalAmount) || 0), 0);
 
-  const tier = calcAgentTier(monthCompleted);
+  const tier = getEffectiveAgentRate(agent, monthCompleted);
   const estReward = Math.round((monthRevenue * tier.percent) / 100);
-  const progressLine = tier.nextTarget
-    ? `📈 До ставки <b>${tier.nextPercent}%</b> осталось: <b>${Math.max(0, tier.nextTarget - monthCompleted)}</b> вып. заказов`
-    : `🏆 Вы на максимальной ставке <b>20%</b> и участвуете в розыгрыше приза месяца!`;
+  const progressLine = tier.isCustom
+    ? `⭐ Для вас установлена <b>персональная ставка ${tier.percent}%</b>`
+    : tier.nextTarget
+      ? `📈 До ставки <b>${tier.nextPercent}%</b> осталось: <b>${Math.max(0, tier.nextTarget - monthCompleted)}</b> вып. заказов`
+      : `🏆 Вы на максимальной ставке <b>20%</b> и участвуете в розыгрыше приза месяца!`;
 
   const text =
     `💼 <b>Кабинет торгового агента</b>\n\n` +
@@ -805,6 +881,15 @@ async function sendAgentLeads(chatId, page = 0, editMessageId = null) {
 }
 
 async function startAgentApplyFlow(chatId) {
+  const existing = await getAgentByChatId(chatId);
+  if (existing?.status === 'approved') {
+    await sendAgentCabinet(chatId);
+    return;
+  }
+  if (existing?.status === 'pending') {
+    await sendAgentProgramInfo(chatId, false);
+    return;
+  }
   clientSessions.set(chatId, { step: 'agent_name_city' });
   await tgApiRequest('sendMessage', {
     chat_id: chatId,
@@ -880,6 +965,9 @@ async function handleClientMessage(msg) {
   const contactPhone = msg.contact?.phone_number ? String(msg.contact.phone_number).trim() : '';
   const username = msg.from?.username ? `@${msg.from.username}` : '';
 
+  // Автоматически обновляем Telegram-профиль и время активности запомненного агента
+  touchAgentProfile(chatId, msg.from).catch(() => {});
+
   if (t === '/admin' && isAdminChat(chatId)) {
     adminInClientMode.delete(chatId);
     clientSessions.delete(chatId);
@@ -947,10 +1035,12 @@ async function handleClientMessage(msg) {
         {
           chatId,
           username,
+          telegramFirstName: String(msg.from?.first_name || '').trim(),
           fullName: sess.fullName,
           city: sess.city || 'г. Бухара',
           phone,
-          status: 'pending'
+          status: 'pending',
+          lastActiveAt: new Date()
         },
         { upsert: true, new: true }
       ).lean();
@@ -1168,16 +1258,292 @@ async function renderOrdersListMessage(chatId, mode = 'custom', page = 0, editMe
   }
 }
 
+// ==========================================================================
+// АДМИН-УПРАВЛЕНИЕ ТОРГОВЫМИ АГЕНТАМИ (СПИСОК, ЗАЯВКИ, СТАВКИ, ЗАМЕТКИ)
+// ==========================================================================
+const AGENT_STATUS_META = {
+  pending: { icon: '⏳', label: 'На рассмотрении' },
+  approved: { icon: '✅', label: 'Активен' },
+  blocked: { icon: '🚫', label: 'Заблокирован' },
+  rejected: { icon: '❌', label: 'Отклонён' }
+};
+
+async function renderAdminAgentsList(chatId, filter = 'approved', page = 0, editMessageId = null) {
+  const PAGE_SIZE = 8;
+  const query = {};
+  let title = '🤝 Торговые агенты';
+
+  if (filter === 'approved') {
+    query.status = 'approved';
+    title = '🤝 Активные торговые агенты';
+  } else if (filter === 'pending') {
+    query.status = 'pending';
+    title = '📝 Заявки на становление агентом';
+  } else {
+    title = '📋 Все агенты и заявки';
+  }
+
+  const [total, approvedCnt, pendingCnt, allCnt] = await Promise.all([
+    Agent.countDocuments(query),
+    Agent.countDocuments({ status: 'approved' }),
+    Agent.countDocuments({ status: 'pending' }),
+    Agent.countDocuments({})
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const safePage = Math.max(0, Math.min(page, totalPages - 1));
+  const agents = await Agent.find(query)
+    .sort({ createdAt: -1 })
+    .skip(safePage * PAGE_SIZE)
+    .limit(PAGE_SIZE)
+    .lean();
+
+  const lines = [
+    `<b>${title}</b>`,
+    `Показано: <b>${total}</b>  ·  Стр. ${safePage + 1}/${totalPages}`,
+    ''
+  ];
+
+  const kbRows = [
+    [
+      { text: `${filter === 'approved' ? '• ' : ''}✅ Активные (${approvedCnt})`, callback_data: 'agl:approved:0' },
+      { text: `${filter === 'pending' ? '• ' : ''}⏳ Заявки (${pendingCnt})`, callback_data: 'agl:pending:0' },
+      { text: `${filter === 'all' ? '• ' : ''}📋 Все (${allCnt})`, callback_data: 'agl:all:0' }
+    ]
+  ];
+
+  if (agents.length === 0) {
+    lines.push(
+      filter === 'pending'
+        ? '<i>Новых заявок на агента сейчас нет.</i>'
+        : '<i>В этом списке пока нет агентов.</i>'
+    );
+  } else {
+    lines.push('<i>Нажмите на агента, чтобы открыть карточку, статистику и изменить % ставку:</i>');
+    agents.forEach((a) => {
+      const st = AGENT_STATUS_META[a.status] || AGENT_STATUS_META.pending;
+      const rateBadge =
+        typeof a.commissionRate === 'number' && a.commissionRate > 0 ? `${a.commissionRate}%⭐` : 'Авто';
+      const shortName = String(a.fullName || 'Агент').slice(0, 18);
+      const shortCity = String(a.city || '').slice(0, 12);
+      kbRows.push([
+        {
+          text: `${st.icon} ${shortName} · ${rateBadge}${shortCity ? ` · ${shortCity}` : ''}`,
+          callback_data: `agv:${a.chatId}`
+        }
+      ]);
+    });
+  }
+
+  const navRow = [];
+  if (safePage > 0) navRow.push({ text: '⬅️ Назад', callback_data: `agl:${filter}:${safePage - 1}` });
+  navRow.push({ text: '🔄 Обновить', callback_data: `agl:${filter}:${safePage}` });
+  if (safePage < totalPages - 1) navRow.push({ text: 'Вперёд ➡️', callback_data: `agl:${filter}:${safePage + 1}` });
+  kbRows.push(navRow);
+
+  const payload = {
+    chat_id: chatId,
+    text: lines.join('\n'),
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: kbRows }
+  };
+
+  if (editMessageId) {
+    await tgApiRequest('editMessageText', { ...payload, message_id: editMessageId });
+  } else {
+    await tgApiRequest('sendMessage', payload);
+  }
+}
+
+async function renderAdminAgentCard(chatId, targetChatId, editMessageId = null) {
+  const agent = await Agent.findOne({ chatId: String(targetChatId) }).lean();
+  if (!agent) {
+    await tgApiRequest('sendMessage', { chat_id: chatId, text: 'Агент не найден.' });
+    return;
+  }
+
+  const monthStart = new Date();
+  monthStart.setDate(1);
+  monthStart.setHours(0, 0, 0, 0);
+
+  const orders = await Order.find({ agentChatId: String(targetChatId) })
+    .select('status totalAmount createdAt')
+    .lean();
+
+  const totalValid = orders.filter((o) => o.status !== 'cancelled').length;
+  const activeCount = orders.filter((o) => ['new', 'processing', 'shipped'].includes(o.status)).length;
+  const monthCompletedOrders = orders.filter(
+    (o) => o.status === 'completed' && o.createdAt && new Date(o.createdAt) >= monthStart
+  );
+  const monthCompleted = monthCompletedOrders.length;
+  const monthRevenue = monthCompletedOrders.reduce((s, o) => s + (Number(o.totalAmount) || 0), 0);
+
+  const tier = getEffectiveAgentRate(agent, monthCompleted);
+  const estReward = Math.round((monthRevenue * tier.percent) / 100);
+  const st = AGENT_STATUS_META[agent.status] || AGENT_STATUS_META.pending;
+
+  const rateDesc = tier.isCustom
+    ? `<b>${tier.percent}%</b> (⭐ персональная, задана админом)`
+    : `<b>${tier.percent}%</b> (авто: ${tier.title})`;
+
+  const tgHandle = String(agent.username || '').trim().replace(/^@/, '');
+  const infoLines = [
+    `👤 <b>Имя:</b> ${escapeHtml(agent.fullName)}`,
+    `📍 <b>Город:</b> ${escapeHtml(agent.city || 'г. Бухара')}`,
+    `📞 <b>Телефон:</b> <code>${escapeHtml(agent.phone)}</code>`
+  ];
+  if (tgHandle) infoLines.push(`✈️ <b>Telegram:</b> @${escapeHtml(tgHandle)}`);
+  infoLines.push(`${st.icon} <b>Статус:</b> ${st.label}`);
+  infoLines.push(`💰 <b>Ставка:</b> ${rateDesc}`);
+  if (agent.lastActiveAt) infoLines.push(`🕒 <b>Был в сети:</b> ${escapeHtml(fmtTime(agent.lastActiveAt))}`);
+  if (agent.adminNote) infoLines.push(`📝 <b>Заметка:</b> ${escapeHtml(agent.adminNote)}`);
+
+  const text =
+    `🤝 <b>Карточка торгового агента</b>\n\n` +
+    `<blockquote>${infoLines.join('\n')}</blockquote>\n\n` +
+    `<b>Показатели за этот месяц:</b>\n` +
+    `• ✅ Выполнено заказов: <b>${monthCompleted}</b>\n` +
+    `• ⏳ В работе: <b>${activeCount}</b>  ·  Всего заявок: <b>${totalValid}</b>\n` +
+    `• 💵 Оборот (выполн.): <b>${fmtSum(monthRevenue)}</b>\n` +
+    `• 💸 К выплате (${tier.percent}%): <b>${fmtSum(estReward)}</b>`;
+
+  const kbRows = [];
+
+  if (agent.status === 'pending') {
+    kbRows.push([
+      { text: '✅ Одобрить агента', callback_data: `agst:${agent.chatId}:approved` },
+      { text: '❌ Отклонить', callback_data: `agst:${agent.chatId}:rejected` }
+    ]);
+  }
+
+  const isAuto = !(typeof agent.commissionRate === 'number' && agent.commissionRate > 0);
+  const rateBtn = (val, label) => {
+    const active = val === 'auto' ? isAuto : !isAuto && agent.commissionRate === val;
+    return {
+      text: active ? `• ${label} •` : label,
+      callback_data: `agrate:${agent.chatId}:${val}`
+    };
+  };
+
+  kbRows.push([
+    rateBtn('auto', 'Авто'),
+    rateBtn(12, '12%'),
+    rateBtn(15, '15%'),
+    rateBtn(20, '20%')
+  ]);
+  kbRows.push([
+    { text: '✏️ Свой %', callback_data: `agrate_custom:${agent.chatId}` },
+    { text: '📝 Заметка', callback_data: `agnote:${agent.chatId}` }
+  ]);
+
+  const manageRow = [{ text: `📦 Заказы агента (${totalValid})`, callback_data: `agord:${agent.chatId}:0` }];
+  if (agent.status === 'approved') {
+    manageRow.push({ text: '🚫 Заблокировать', callback_data: `agst:${agent.chatId}:blocked` });
+  } else if (agent.status === 'blocked' || agent.status === 'rejected') {
+    manageRow.push({ text: '✅ Активировать', callback_data: `agst:${agent.chatId}:approved` });
+  }
+  kbRows.push(manageRow);
+
+  const contactRow = [];
+  const digits = String(agent.phone || '').replace(/\D/g, '');
+  if (digits.length >= 9) {
+    const waNum = digits.startsWith('998') ? digits : `998${digits.slice(-9)}`;
+    contactRow.push({ text: '💬 WhatsApp', url: `https://wa.me/${waNum}` });
+  }
+  if (tgHandle) {
+    contactRow.push({ text: '✈️ Telegram', url: `https://t.me/${tgHandle}` });
+  }
+  if (contactRow.length) kbRows.push(contactRow);
+
+  const backFilter = agent.status === 'pending' ? 'pending' : agent.status === 'approved' ? 'approved' : 'all';
+  kbRows.push([{ text: '↩️ К списку агентов', callback_data: `agl:${backFilter}:0` }]);
+
+  const payload = {
+    chat_id: chatId,
+    text,
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: kbRows }
+  };
+
+  if (editMessageId) {
+    await tgApiRequest('editMessageText', { ...payload, message_id: editMessageId });
+  } else {
+    await tgApiRequest('sendMessage', payload);
+  }
+}
+
+async function renderAdminAgentOrders(chatId, targetChatId, page = 0, editMessageId = null) {
+  const PAGE_SIZE = 8;
+  const [agent, total] = await Promise.all([
+    Agent.findOne({ chatId: String(targetChatId) }).lean(),
+    Order.countDocuments({ agentChatId: String(targetChatId) })
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const safePage = Math.max(0, Math.min(page, totalPages - 1));
+  const orders = await Order.find({ agentChatId: String(targetChatId) })
+    .sort({ createdAt: -1 })
+    .skip(safePage * PAGE_SIZE)
+    .limit(PAGE_SIZE)
+    .lean();
+
+  const lines = [
+    `📦 <b>Заказы агента: ${escapeHtml(agent?.fullName || targetChatId)}</b>`,
+    `Всего: <b>${total}</b>  ·  Стр. ${safePage + 1}/${totalPages}`,
+    ''
+  ];
+
+  const kbRows = [];
+  if (orders.length === 0) {
+    lines.push('<i>Этот агент ещё не передавал заказов.</i>');
+  } else {
+    lines.push('<i>Нажмите на заказ, чтобы открыть карточку и сменить статус:</i>');
+    orders.forEach((o) => {
+      const st = STATUS_META[o.status] || STATUS_META.new;
+      const shortName = String(o.customerName || 'Клиент').slice(0, 16);
+      const sumShort = `${Number(o.totalAmount || 0).toLocaleString('ru-RU')} сум`;
+      kbRows.push([
+        {
+          text: `${st.icon} ${o.orderNumber} · ${shortName} · ${sumShort}`,
+          callback_data: `ord:${String(o._id)}`
+        }
+      ]);
+    });
+  }
+
+  const navRow = [];
+  if (safePage > 0) navRow.push({ text: '⬅️ Назад', callback_data: `agord:${targetChatId}:${safePage - 1}` });
+  if (safePage < totalPages - 1) navRow.push({ text: 'Вперёд ➡️', callback_data: `agord:${targetChatId}:${safePage + 1}` });
+  if (navRow.length) kbRows.push(navRow);
+
+  kbRows.push([{ text: '↩️ К карточке агента', callback_data: `agv:${targetChatId}` }]);
+
+  const payload = {
+    chat_id: chatId,
+    text: lines.join('\n'),
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: kbRows }
+  };
+
+  if (editMessageId) {
+    await tgApiRequest('editMessageText', { ...payload, message_id: editMessageId });
+  } else {
+    await tgApiRequest('sendMessage', payload);
+  }
+}
+
 async function sendAdminStats(chatId, editMessageId = null) {
   const startToday = new Date();
   startToday.setHours(0, 0, 0, 0);
 
-  const [orders, prodCount, catCount, bannerCount, priceCount] = await Promise.all([
+  const [orders, prodCount, catCount, bannerCount, priceCount, activeAgents, pendingAgents] = await Promise.all([
     Order.find({}).select('status isCustomDesign totalAmount createdAt').lean(),
     Product.countDocuments({}),
     Category.countDocuments({}),
     Banner.countDocuments({}),
-    PriceGroup.countDocuments({})
+    PriceGroup.countDocuments({}),
+    Agent.countDocuments({ status: 'approved' }),
+    Agent.countDocuments({ status: 'pending' })
   ]);
 
   const customCnt = orders.filter((o) => o.isCustomDesign).length;
@@ -1216,7 +1582,8 @@ async function sendAdminStats(chatId, editMessageId = null) {
     `💰 <b>Сумма заказов:</b> ${fmtSum(totalRev)}`,
     `💵 <b>За сегодня:</b> ${fmtSum(todayRev)}`,
     '',
-    `🗂 <b>Каталог:</b> ${prodCount} тов. · ${catCount} разд. · ${priceCount} прайс. · ${bannerCount} банн.`
+    `🗂 <b>Каталог:</b> ${prodCount} тов. · ${catCount} разд. · ${priceCount} прайс. · ${bannerCount} банн.`,
+    `🤝 <b>Агенты:</b> ${activeAgents} активных · ${pendingAgents} заявок`
   ].join('\n');
 
   const kb = {
@@ -1227,7 +1594,11 @@ async function sendAdminStats(chatId, editMessageId = null) {
       ],
       [
         { text: '🆕 Новые', callback_data: 'lst:new:0' },
-        { text: '✅ Выполненные', callback_data: 'lst:completed:0' },
+        { text: '✅ Выполненные', callback_data: 'lst:completed:0' }
+      ],
+      [
+        { text: `🤝 Агенты (${activeAgents})`, callback_data: 'agl:approved:0' },
+        { text: `📝 Заявки (${pendingAgents})`, callback_data: 'agl:pending:0' },
         { text: '🔄', callback_data: 'stats:refresh' }
       ]
     ]
@@ -1302,13 +1673,15 @@ async function handleAdminMessage(chatId, text) {
   const t = String(text || '').trim();
 
   if (t === '/client') {
+    adminSessions.delete(chatId);
     adminInClientMode.add(chatId);
     await sendClientWelcome(chatId, 'Админ (режим клиента · /admin чтобы вернуться)');
     return;
   }
 
-  if (t === '/start' || t === '/menu' || t === '/admin') {
+  if (t === '/start' || t === '/menu' || t === '/admin' || t === '❌ Отмена') {
     awaitingSearch.delete(chatId);
+    adminSessions.delete(chatId);
     adminInClientMode.delete(chatId);
     await tgApiRequest('sendMessage', {
       chat_id: chatId,
@@ -1320,13 +1693,68 @@ async function handleAdminMessage(chatId, text) {
         `• 🆕 <b>Новые заявки</b> — требуют обработки\n` +
         `• ✅ <b>Выполненные</b> — архив завершённых заказов\n` +
         `• 📊 <b>Статистика</b> — сводка по заказам и выручке\n` +
-        `• 🔍 <b>Поиск заказа</b> — ищет по всем заказам (включая выполненные)\n\n` +
+        `• 🔍 <b>Поиск заказа</b> — ищет по всем заказам\n` +
+        `• 🤝 <b>Агенты</b> / 📝 <b>Заявки агентов</b> — список, одобрение и % ставки\n\n` +
         `<i>Команда /client — посмотреть бот глазами клиента.</i>`,
       parse_mode: 'HTML',
       reply_markup: ADMIN_REPLY_KEYBOARD
     });
     return;
   }
+
+  // Обработка ввода админа (свой % или заметка для агента)
+  const aSess = adminSessions.get(chatId);
+  if (aSess && !t.startsWith('/') && !['🎨 Свой дизайн', '📦 Обычные заказы', '🆕 Новые заявки', '✅ Выполненные', '📊 Статистика', '🔍 Поиск заказа', '🤝 Агенты', '📝 Заявки агентов'].includes(t)) {
+    if (aSess.step === 'agent_custom_rate') {
+      const cleaned = t.replace(',', '.').replace(/%/g, '').trim();
+      const num = Number(cleaned);
+      if (!Number.isFinite(num) || num < 1 || num > 50) {
+        await tgApiRequest('sendMessage', {
+          chat_id: chatId,
+          text: '⚠️ Введите число от <b>1</b> до <b>50</b> (например <code>17</code> или <code>22</code>), либо нажмите «❌ Отмена»:',
+          parse_mode: 'HTML'
+        });
+        return;
+      }
+      const rounded = Math.round(num * 10) / 10;
+      const updated = await Agent.findOneAndUpdate(
+        { chatId: aSess.targetChatId },
+        { commissionRate: rounded },
+        { new: true }
+      ).lean();
+      adminSessions.delete(chatId);
+
+      await tgApiRequest('sendMessage', {
+        chat_id: chatId,
+        text: `✅ Установлена персональная ставка <b>${rounded}%</b> для агента <b>${escapeHtml(updated?.fullName || '')}</b>.`,
+        parse_mode: 'HTML',
+        reply_markup: ADMIN_REPLY_KEYBOARD
+      });
+      if (updated?.status === 'approved') {
+        await tgApiRequest('sendMessage', {
+          chat_id: updated.chatId,
+          text: `⭐ <b>Ваша персональная комиссия обновлена: ${rounded}%</b>\nПодробности — в <b>💼 Кабинете агента</b>.`,
+          parse_mode: 'HTML'
+        }).catch(() => {});
+      }
+      await renderAdminAgentCard(chatId, aSess.targetChatId);
+      return;
+    }
+
+    if (aSess.step === 'agent_note') {
+      const noteVal = t === '-' ? '' : t.slice(0, 200);
+      await Agent.findOneAndUpdate({ chatId: aSess.targetChatId }, { adminNote: noteVal });
+      adminSessions.delete(chatId);
+      await tgApiRequest('sendMessage', {
+        chat_id: chatId,
+        text: noteVal ? '✅ Заметка сохранена.' : '✅ Заметка очищена.',
+        reply_markup: ADMIN_REPLY_KEYBOARD
+      });
+      await renderAdminAgentCard(chatId, aSess.targetChatId);
+      return;
+    }
+  }
+  adminSessions.delete(chatId);
 
   if (t === '/id') {
     await tgApiRequest('sendMessage', {
@@ -1371,6 +1799,18 @@ async function handleAdminMessage(chatId, text) {
   if (t === '📊 Статистика' || t === '/stats') {
     awaitingSearch.delete(chatId);
     await sendAdminStats(chatId);
+    return;
+  }
+
+  if (t === '🤝 Агенты' || t === '/agents') {
+    awaitingSearch.delete(chatId);
+    await renderAdminAgentsList(chatId, 'approved', 0);
+    return;
+  }
+
+  if (t === '📝 Заявки агентов' || t === '/agent_requests') {
+    awaitingSearch.delete(chatId);
+    await renderAdminAgentsList(chatId, 'pending', 0);
     return;
   }
 
@@ -1419,6 +1859,7 @@ async function handleCallbackQuery(cb) {
       data === 'ag:lead' ||
       data.startsWith('ag:leads:')
     ) {
+      touchAgentProfile(chatId, cb.from).catch(() => {});
       if (data === 'ag:info') {
         await sendAgentProgramInfo(chatId, false);
       } else if (data === 'ag:terms') {
@@ -1445,6 +1886,131 @@ async function handleCallbackQuery(cb) {
         callback_query_id: cb.id,
         text: 'Доступ только для администраторов',
         show_alert: true
+      });
+      return;
+    }
+
+    if (data.startsWith('agl:')) {
+      const [, filter, pageStr] = data.split(':');
+      await renderAdminAgentsList(chatId, filter || 'approved', Number(pageStr) || 0, msgId);
+      await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data.startsWith('agv:')) {
+      const targetChatId = data.slice(4);
+      await renderAdminAgentCard(chatId, targetChatId, msgId);
+      await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data.startsWith('agord:')) {
+      const [, targetChatId, pageStr] = data.split(':');
+      await renderAdminAgentOrders(chatId, targetChatId, Number(pageStr) || 0, msgId);
+      await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data.startsWith('agrate:')) {
+      const [, targetChatId, val] = data.split(':');
+      const nextRate = val === 'auto' ? null : Number(val);
+      const updated = await Agent.findOneAndUpdate(
+        { chatId: targetChatId },
+        { commissionRate: nextRate },
+        { new: true }
+      ).lean();
+      if (!updated) {
+        await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id, text: 'Агент не найден' });
+        return;
+      }
+      await renderAdminAgentCard(chatId, targetChatId, msgId);
+      if (updated.status === 'approved') {
+        const msgText =
+          nextRate === null
+            ? `🔄 <b>Ваша ставка переведена в автоматический режим (12%–20%)</b> по количеству заказов в месяц.`
+            : `⭐ <b>Ваша персональная ставка обновлена: ${nextRate}%</b>\nПодробности — в <b>💼 Кабинете агента</b>.`;
+        await tgApiRequest('sendMessage', { chat_id: targetChatId, text: msgText, parse_mode: 'HTML' }).catch(() => {});
+      }
+      await tgApiRequest('answerCallbackQuery', {
+        callback_query_id: cb.id,
+        text: nextRate === null ? 'Ставка: Авто (12%–20%)' : `Ставка: ${nextRate}%`
+      });
+      return;
+    }
+
+    if (data.startsWith('agrate_custom:')) {
+      const targetChatId = data.slice(14);
+      adminSessions.set(chatId, { step: 'agent_custom_rate', targetChatId });
+      await tgApiRequest('sendMessage', {
+        chat_id: chatId,
+        text: '✏️ Введите персональную процентную ставку от <b>1</b> до <b>50</b> (например: <code>18</code>):',
+        parse_mode: 'HTML',
+        reply_markup: {
+          keyboard: [[{ text: '❌ Отмена' }]],
+          resize_keyboard: true
+        }
+      });
+      await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data.startsWith('agnote:')) {
+      const targetChatId = data.slice(7);
+      adminSessions.set(chatId, { step: 'agent_note', targetChatId });
+      await tgApiRequest('sendMessage', {
+        chat_id: chatId,
+        text: '📝 Напишите короткую заметку об агенте (или отправьте <code>-</code>, чтобы очистить):',
+        parse_mode: 'HTML',
+        reply_markup: {
+          keyboard: [[{ text: '❌ Отмена' }]],
+          resize_keyboard: true
+        }
+      });
+      await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id });
+      return;
+    }
+
+    if (data.startsWith('agst:')) {
+      const [, targetChatId, nextStatus] = data.split(':');
+      if (!AGENT_STATUS_META[nextStatus]) {
+        await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id, text: 'Неверный статус' });
+        return;
+      }
+      const updated = await Agent.findOneAndUpdate(
+        { chatId: targetChatId },
+        { status: nextStatus, ...(nextStatus === 'approved' ? { approvedAt: new Date() } : {}) },
+        { new: true }
+      ).lean();
+      if (!updated) {
+        await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id, text: 'Агент не найден' });
+        return;
+      }
+      await renderAdminAgentCard(chatId, targetChatId, msgId);
+      if (nextStatus === 'approved') {
+        await tgApiRequest('sendMessage', {
+          chat_id: targetChatId,
+          text:
+            `🎉 <b>Ваш Кабинет торгового агента активен!</b>\n\n` +
+            `Нажмите <b>«💼 Кабинет агента»</b> в меню ниже, чтобы передавать заявки клиентов.`,
+          parse_mode: 'HTML',
+          reply_markup: getClientKeyboard(true)
+        }).catch(() => {});
+      } else if (nextStatus === 'blocked') {
+        await tgApiRequest('sendMessage', {
+          chat_id: targetChatId,
+          text: '🚫 Ваш доступ к Кабинету агента приостановлен администратором.',
+          reply_markup: getClientKeyboard(false)
+        }).catch(() => {});
+      } else if (nextStatus === 'rejected') {
+        await tgApiRequest('sendMessage', {
+          chat_id: targetChatId,
+          text: 'Спасибо за интерес к партнёрской программе Memory Print. К сожалению, сейчас мы не смогли одобрить заявку.',
+          reply_markup: getClientKeyboard(false)
+        }).catch(() => {});
+      }
+      await tgApiRequest('answerCallbackQuery', {
+        callback_query_id: cb.id,
+        text: `Статус: ${AGENT_STATUS_META[nextStatus].label}`
       });
       return;
     }

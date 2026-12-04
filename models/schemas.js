@@ -143,15 +143,19 @@ const AgentSchema = new mongoose.Schema(
   {
     chatId: { type: String, required: true, unique: true, trim: true },
     username: { type: String, default: '' },
+    telegramFirstName: { type: String, default: '' },
     fullName: { type: String, required: true, trim: true },
     phone: { type: String, required: true, trim: true },
     city: { type: String, default: 'г. Бухара', trim: true },
     status: {
       type: String,
-      enum: ['pending', 'approved', 'rejected'],
+      enum: ['pending', 'approved', 'rejected', 'blocked'],
       default: 'pending'
     },
-    approvedAt: { type: Date, default: null }
+    commissionRate: { type: Number, default: null },
+    adminNote: { type: String, default: '' },
+    approvedAt: { type: Date, default: null },
+    lastActiveAt: { type: Date, default: Date.now }
   },
   { timestamps: true }
 );
