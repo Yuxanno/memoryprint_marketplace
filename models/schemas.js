@@ -127,11 +127,31 @@ const OrderSchema = new mongoose.Schema(
     items: [OrderItemSchema],
     totalAmount: { type: Number, default: 0 },
     channel: { type: String, default: 'site' },
+    agentChatId: { type: String, default: '' },
+    agentName: { type: String, default: '' },
     status: {
       type: String,
       enum: ['new', 'processing', 'shipped', 'completed', 'cancelled'],
       default: 'new'
     }
+  },
+  { timestamps: true }
+);
+OrderSchema.index({ agentChatId: 1, createdAt: -1 });
+
+const AgentSchema = new mongoose.Schema(
+  {
+    chatId: { type: String, required: true, unique: true, trim: true },
+    username: { type: String, default: '' },
+    fullName: { type: String, required: true, trim: true },
+    phone: { type: String, required: true, trim: true },
+    city: { type: String, default: 'г. Бухара', trim: true },
+    status: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'pending'
+    },
+    approvedAt: { type: Date, default: null }
   },
   { timestamps: true }
 );
@@ -212,5 +232,6 @@ module.exports = {
   Banner: mongoose.models.Banner || mongoose.model('Banner', BannerSchema),
   PriceGroup: mongoose.models.PriceGroup || mongoose.model('PriceGroup', PriceGroupSchema),
   Order: mongoose.models.Order || mongoose.model('Order', OrderSchema),
+  Agent: mongoose.models.Agent || mongoose.model('Agent', AgentSchema),
   Settings: mongoose.models.Settings || mongoose.model('Settings', SettingsSchema)
 };
