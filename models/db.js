@@ -363,6 +363,7 @@ async function createOrder(payload) {
     items,
     totalAmount: Number(payload.totalAmount) || computedTotal,
     channel: payload.channel || 'site',
+    userId: String(payload.userId || '').trim(),
     status: 'new'
   };
 

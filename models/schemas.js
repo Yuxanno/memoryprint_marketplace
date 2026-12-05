@@ -129,6 +129,7 @@ const OrderSchema = new mongoose.Schema(
     items: [OrderItemSchema],
     totalAmount: { type: Number, default: 0 },
     channel: { type: String, default: 'site' },
+    userId: { type: String, default: '' },
     agentChatId: { type: String, default: '' },
     agentName: { type: String, default: '' },
     status: {
@@ -140,6 +141,22 @@ const OrderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 OrderSchema.index({ agentChatId: 1, createdAt: -1 });
+OrderSchema.index({ userId: 1, createdAt: -1 });
+
+const UserSchema = new mongoose.Schema(
+  {
+    fullName: { type: String, required: true, trim: true },
+    phone: { type: String, required: true, trim: true },
+    phoneDigits: { type: String, required: true, unique: true, trim: true },
+    login: { type: String, default: '', trim: true, lowercase: true },
+    telegram: { type: String, default: '', trim: true },
+    city: { type: String, default: 'г. Бухара', trim: true },
+    address: { type: String, default: '', trim: true },
+    passwordHash: { type: String, required: true },
+    favorites: [{ type: String }]
+  },
+  { timestamps: true }
+);
 
 const AgentSchema = new mongoose.Schema(
   {
@@ -238,6 +255,7 @@ module.exports = {
   Banner: mongoose.models.Banner || mongoose.model('Banner', BannerSchema),
   PriceGroup: mongoose.models.PriceGroup || mongoose.model('PriceGroup', PriceGroupSchema),
   Order: mongoose.models.Order || mongoose.model('Order', OrderSchema),
+  User: mongoose.models.User || mongoose.model('User', UserSchema),
   Agent: mongoose.models.Agent || mongoose.model('Agent', AgentSchema),
   Settings: mongoose.models.Settings || mongoose.model('Settings', SettingsSchema)
 };

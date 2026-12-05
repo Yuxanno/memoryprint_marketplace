@@ -82,7 +82,7 @@
 
   <link rel="stylesheet" href="/vendor/swiper/swiper-bundle.min.css" />
   <link rel="stylesheet" href="/css/styles.css?v=13" />
-  <link rel="stylesheet" href="/css/redesign.css?v=14" />
+  <link rel="stylesheet" href="/css/redesign.css?v=15" />
 </head>
 <body>
   <!-- Тонкий GPU-индикатор прогресса прокрутки страницы -->
@@ -90,7 +90,7 @@
     <div class="scroll-progress-bar" id="scrollProgressBar"></div>
   </div>
 
-  <!-- Верхняя информационная лента + быстрый вход в Админ-панель -->
+  <!-- Верхняя информационная лента -->
   <div class="topbar">
     <div class="container topbar-inner">
       <div class="topbar-left">
@@ -124,10 +124,6 @@
         >
           <i data-lucide="send" style="color: #60a5fa;"></i>
           <span id="topTelegramDisplay">@memoryprint_uz</span>
-        </a>
-        <a href="/admin" class="topbar-pill-link topbar-admin-link" title="Вход в панель управления">
-          <i data-lucide="layout-dashboard"></i>
-          <span>Админ</span>
         </a>
       </div>
     </div>
@@ -164,6 +160,11 @@
           >
             <i data-lucide="heart"></i>
             <span class="mini-counter" id="favCountBadge" style="display: none;">0</span>
+          </button>
+
+          <button type="button" class="header-account-btn" id="headerAccountBtn" title="Личный кабинет">
+            <i data-lucide="user"></i>
+            <span id="headerAccountLabel">Войти</span>
           </button>
 
           <button type="button" class="cart-btn" id="openCartBtn">
@@ -211,9 +212,9 @@
       <a href="/catalog" data-route="/catalog" class="mobile-nav-item"><span>Каталог продукции</span> <i data-lucide="layout-grid"></i></a>
       <a href="/prices" data-route="/prices" class="mobile-nav-item"><span>Прайс-лист</span> <i data-lucide="receipt-text"></i></a>
       <a href="/delivery" data-route="/delivery" class="mobile-nav-item"><span>Контакты</span> <i data-lucide="phone"></i></a>
-      <a href="/admin" style="background: #230b16; color: #fff;">
-        <span>Админ-панель управления</span>
-        <i data-lucide="layout-dashboard" style="color: #ff8fb8;"></i>
+      <a href="/account" data-route="/account" class="mobile-nav-item" id="mobileDrawerAccountLink">
+        <span id="mobileDrawerAccountText">Войти / Регистрация</span>
+        <i data-lucide="user"></i>
       </a>
     </div>
 
@@ -802,6 +803,135 @@
     </section>
   </main>
 
+  <!-- ========================================================================
+       СТРАНИЦА ВХОДА И РЕГИСТРАЦИИ (/auth)
+       ======================================================================== -->
+  <main class="page-view" id="page-auth">
+    <section class="section auth-page-wrap">
+      <div class="container">
+        <div class="auth-card">
+          <div class="auth-brand-head">
+            <div class="brand-logo-circle auth-logo-ring">
+              <img src="/photo_2026-11-28_20-19-20.jpg" alt="Memory Print" />
+            </div>
+            <div>
+              <span class="auth-eyebrow">Memory Print</span>
+              <h1 class="auth-title" id="authPageHeading">Добро пожаловать</h1>
+              <p class="auth-subtitle" id="authPageSubtitle">Войдите, чтобы оформлять заказы, сохранять избранное и отслеживать статус</p>
+            </div>
+          </div>
+
+          <div class="auth-tabs" id="authModeTabs">
+            <button type="button" class="auth-tab active" data-auth-tab="login">Вход</button>
+            <button type="button" class="auth-tab" data-auth-tab="register">Регистрация</button>
+          </div>
+
+          <!-- ФОРМА ВХОДА -->
+          <form id="userLoginForm" class="auth-form" autocomplete="on">
+            <div class="auth-field">
+              <label for="authLoginId">Телефон или логин</label>
+              <div class="auth-input-wrap">
+                <i data-lucide="user"></i>
+                <input type="text" id="authLoginId" required placeholder="+998 (90) 123-45-67 или логин" autocomplete="username" />
+              </div>
+            </div>
+
+            <div class="auth-field">
+              <label for="authLoginPwd">Пароль</label>
+              <div class="auth-input-wrap">
+                <i data-lucide="lock"></i>
+                <input type="password" id="authLoginPwd" required placeholder="Введите пароль" autocomplete="current-password" />
+                <button type="button" class="auth-eye-btn" data-toggle-pwd="authLoginPwd" aria-label="Показать пароль">
+                  <i data-lucide="eye"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="auth-error-box" id="authLoginError"></div>
+
+            <button type="submit" class="btn-primary auth-submit-btn" id="authLoginSubmitBtn">
+              <i data-lucide="log-in"></i> Войти
+            </button>
+
+            <p class="auth-switch-hint">
+              Нет аккаунта?
+              <button type="button" class="auth-link-btn" data-auth-tab="register">Зарегистрироваться</button>
+            </p>
+          </form>
+
+          <!-- ФОРМА РЕГИСТРАЦИИ -->
+          <form id="userRegisterForm" class="auth-form" style="display: none;" autocomplete="on">
+            <div class="auth-field">
+              <label for="authRegName">Ваше имя *</label>
+              <div class="auth-input-wrap">
+                <i data-lucide="user"></i>
+                <input type="text" id="authRegName" required placeholder="Например: Азиза" autocomplete="name" />
+              </div>
+            </div>
+
+            <div class="auth-field">
+              <label for="authRegPhone">Номер телефона *</label>
+              <div class="auth-input-wrap">
+                <i data-lucide="phone"></i>
+                <input type="tel" id="authRegPhone" required placeholder="+998 (90) 123-45-67" autocomplete="tel" />
+              </div>
+            </div>
+
+            <div class="auth-grid-2">
+              <div class="auth-field">
+                <label for="authRegTg">Telegram <em>(необязательно)</em></label>
+                <div class="auth-input-wrap">
+                  <i data-lucide="send"></i>
+                  <input type="text" id="authRegTg" placeholder="@username" />
+                </div>
+              </div>
+              <div class="auth-field">
+                <label for="authRegCity">Город</label>
+                <div class="auth-input-wrap">
+                  <i data-lucide="map-pin"></i>
+                  <input type="text" id="authRegCity" value="г. Бухара" placeholder="г. Бухара" />
+                </div>
+              </div>
+            </div>
+
+            <div class="auth-field">
+              <label for="authRegPwd">Придумайте пароль (мин. 6 символов) *</label>
+              <div class="auth-input-wrap">
+                <i data-lucide="key-round"></i>
+                <input type="password" id="authRegPwd" required minlength="6" placeholder="Минимум 6 символов" autocomplete="new-password" />
+                <button type="button" class="auth-eye-btn" data-toggle-pwd="authRegPwd" aria-label="Показать пароль">
+                  <i data-lucide="eye"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="auth-error-box" id="authRegError"></div>
+
+            <button type="submit" class="btn-primary auth-submit-btn" id="authRegSubmitBtn">
+              <i data-lucide="user-plus"></i> Создать аккаунт
+            </button>
+
+            <p class="auth-switch-hint">
+              Уже есть аккаунт?
+              <button type="button" class="auth-link-btn" data-auth-tab="login">Войти</button>
+            </p>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ========================================================================
+       ЛИЧНЫЙ КАБИНЕТ ПОЛЬЗОВАТЕЛЯ (/account)
+       ======================================================================== -->
+  <main class="page-view" id="page-account">
+    <section class="section">
+      <div class="container">
+        <div id="accountPageRoot" class="account-page-root"></div>
+      </div>
+    </section>
+  </main>
+
   <!-- ПОДВАЛ САЙТА -->
   <footer class="site-footer">
     <div class="container">
@@ -842,9 +972,6 @@
 
       <div class="footer-bottom">
         <span>© 2026 Memory Print (@memoryprint_uz). Все права защищены.</span>
-        <a href="/admin" class="admin-footer-link">
-          <i data-lucide="layout-dashboard" style="width: 15px; height: 15px;"></i> Админ-панель
-        </a>
       </div>
     </div>
   </footer>
@@ -917,9 +1044,9 @@
       <i data-lucide="receipt-text"></i>
       <span>Прайс</span>
     </a>
-    <a href="/delivery" data-route="/delivery" class="tabbar-item">
-      <i data-lucide="phone"></i>
-      <span>Контакты</span>
+    <a href="/account" data-route="/account" class="tabbar-item" id="mobileTabAccountBtn">
+      <i data-lucide="user"></i>
+      <span id="mobileTabAccountLabel">Войти</span>
     </a>
   </nav>
 
@@ -1096,6 +1223,6 @@
   <script src="/vendor/lucide/lucide.min.js"></script>
   <script src="/vendor/swiper/swiper-bundle.min.js"></script>
   <script src="/vendor/confetti/confetti.browser.js"></script>
-  <script src="/js/app.js?v=15"></script>
+  <script src="/js/app.js?v=16"></script>
 </body>
 </html>

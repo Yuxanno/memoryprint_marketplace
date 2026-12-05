@@ -34,9 +34,138 @@ const state = {
   uzumExpandedCats: {},
   uzumSearchQuery: '',
 
-  favorites: JSON.parse(localStorage.getItem('mp_favs_v2') || '[]'),
+  userToken: localStorage.getItem('mp_user_token') || '',
+  user: null,
+  userOrders: [],
+  accountTab: 'orders',
+  authTab: 'login',
+  postAuthReturnRoute: '/',
+  postAuthAction: null,
+
+  favorites: [],
   cart: JSON.parse(localStorage.getItem('mp_cart_v1') || '[]')
 };
+
+function formatUzPhoneLive(raw) {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('998')) digits = digits.slice(3);
+  else if (digits.startsWith('8') && digits.length > 9) digits = digits.slice(1);
+  digits = digits.slice(0, 9);
+  let out = '+998';
+  if (digits.length > 0) out += ` (${digits.slice(0, 2)}`;
+  if (digits.length >= 2) out += `) ${digits.slice(2, 5)}`;
+  if (digits.length >= 5) out += `-${digits.slice(5, 7)}`;
+  if (digits.length >= 7) out += `-${digits.slice(7, 9)}`;
+  return out;
+}
+
+async function userApiFetch(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (state.userToken) headers.Authorization = `Bearer ${state.userToken}`;
+  if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
+  const res = await fetch(url, { ...options, headers });
+  const json = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    clearUserSession(false);
+    throw new Error(json.error || 'Войдите или зарегистрируйтесь');
+  }
+  if (!res.ok) throw new Error(json.error || 'Ошибка запроса');
+  return json;
+}
+
+function clearUserSession(withToast = false) {
+  state.userToken = '';
+  state.user = null;
+  state.userOrders = [];
+  state.favorites = [];
+  state.onlyFavorites = false;
+  try {
+    localStorage.removeItem('mp_user_token');
+  } catch {}
+  updateAuthUI();
+  updateFavBadge();
+  renderAllProductViews();
+  if (withToast) showToast('Вы вышли из аккаунта');
+}
+
+function setUserSession(token, user) {
+  state.userToken = token || state.userToken;
+  state.user = user;
+  state.favorites = Array.isArray(user?.favorites) ? [...user.favorites] : [];
+  if (token) {
+    try {
+      localStorage.setItem('mp_user_token', token);
+    } catch {}
+  }
+  updateAuthUI();
+  updateFavBadge();
+  renderAllProductViews();
+}
+
+function updateAuthUI() {
+  const isLoggedIn = Boolean(state.user);
+  const firstName = isLoggedIn ? String(state.user.fullName || 'Кабинет').trim().split(/\s+/)[0] : 'Войти';
+
+  const hdrBtn = document.getElementById('headerAccountBtn');
+  const hdrLbl = document.getElementById('headerAccountLabel');
+  if (hdrBtn) hdrBtn.classList.toggle('is-logged-in', isLoggedIn);
+  if (hdrLbl) hdrLbl.textContent = firstName;
+
+  const mobLbl = document.getElementById('mobileTabAccountLabel');
+  if (mobLbl) mobLbl.textContent = isLoggedIn ? 'Кабинет' : 'Войти';
+
+  const drawerTxt = document.getElementById('mobileDrawerAccountText');
+  if (drawerTxt) drawerTxt.textContent = isLoggedIn ? `Кабинет (${firstName})` : 'Войти / Регистрация';
+}
+
+function requireAuthOrRedirect(reasonMsg = 'Войдите или зарегистрируйтесь для продолжения', afterAction = null) {
+  if (state.user && state.userToken) return true;
+  state.postAuthReturnRoute =
+    state.currentPage && state.currentPage !== '/auth' && state.currentPage !== '/account' ? state.currentPage : '/';
+  state.postAuthAction = typeof afterAction === 'function' ? afterAction : null;
+  if (reasonMsg) showToast(reasonMsg);
+  switchAuthTab('login');
+  navigateTo('/auth');
+  return false;
+}
+
+function switchAuthTab(tab = 'login') {
+  state.authTab = tab === 'register' ? 'register' : 'login';
+  const loginForm = document.getElementById('userLoginForm');
+  const regForm = document.getElementById('userRegisterForm');
+  const heading = document.getElementById('authPageHeading');
+  const subtitle = document.getElementById('authPageSubtitle');
+  document.querySelectorAll('#authModeTabs [data-auth-tab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.authTab === state.authTab);
+  });
+  if (loginForm) loginForm.style.display = state.authTab === 'login' ? 'grid' : 'none';
+  if (regForm) regForm.style.display = state.authTab === 'register' ? 'grid' : 'none';
+  if (heading) heading.textContent = state.authTab === 'login' ? 'Добро пожаловать' : 'Создать аккаунт';
+  if (subtitle) {
+    subtitle.textContent =
+      state.authTab === 'login'
+        ? 'Войдите, чтобы оформлять заказы, сохранять избранное и отслеживать статус'
+        : 'Регистрация займёт 20 секунд — ваши данные подставятся в заказы автоматически';
+  }
+  document.getElementById('authLoginError')?.classList.remove('show');
+  document.getElementById('authRegError')?.classList.remove('show');
+}
+
+async function restoreUserSession() {
+  if (!state.userToken) {
+    updateAuthUI();
+    return;
+  }
+  try {
+    const res = await userApiFetch('/api/auth/me');
+    if (res.user) {
+      setUserSession(state.userToken, res.user);
+    }
+  } catch {
+    clearUserSession(false);
+  }
+}
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -85,6 +214,8 @@ function normalizeRoute(pathname) {
   if (p === '/catalog' || p === '/pdf') return '/catalog';
   if (p === '/prices') return '/prices';
   if (p === '/delivery' || p === '/contacts') return '/delivery';
+  if (p === '/auth' || p === '/login' || p === '/register') return '/auth';
+  if (p === '/account') return '/account';
   return '/';
 }
 
@@ -139,6 +270,17 @@ function navigateTo(path, options = {}) {
     state.onlyFavorites = false;
   }
   const cleanRoute = normalizeRoute(path);
+  if (rawPath === '/register') switchAuthTab('register');
+  else if (rawPath === '/login') switchAuthTab('login');
+
+  // Если гость открыл /account -> переводим на /auth; если авторизованный открыл /auth -> на /account
+  if (cleanRoute === '/account' && !state.user) {
+    return navigateTo('/auth', options);
+  }
+  if (cleanRoute === '/auth' && state.user) {
+    return navigateTo('/account', options);
+  }
+
   state.currentPage = cleanRoute;
 
   if (!options.keepUzumModal) {
@@ -154,7 +296,9 @@ function navigateTo(path, options = {}) {
     '/': 'page-home',
     '/catalog': 'page-catalog',
     '/prices': 'page-prices',
-    '/delivery': 'page-delivery'
+    '/delivery': 'page-delivery',
+    '/auth': 'page-auth',
+    '/account': 'page-account'
   };
   const targetId = prodMatch ? 'page-product' : pageMap[cleanRoute] || 'page-home';
 
@@ -165,6 +309,8 @@ function navigateTo(path, options = {}) {
 
   if (prodMatch) {
     renderProductDetailPage(decodeURIComponent(prodMatch[1]));
+  } else if (cleanRoute === '/account') {
+    loadAndRenderAccountPage();
   }
 
   syncMobileTabbarHighlight();
@@ -192,7 +338,9 @@ async function initApp() {
   }
 
   bindStaticEvents();
+  bindAuthEvents();
   initGiftBuilder();
+  await restoreUserSession();
   updateCartBadges();
   updateFavBadge();
   navigateTo(window.location.pathname, {
@@ -1942,6 +2090,9 @@ function refreshActiveProductDetail() {
 }
 
 function toggleFavorite(productId) {
+  if (!requireAuthOrRedirect('Войдите или зарегистрируйтесь, чтобы пользоваться избранным', () => toggleFavorite(productId))) {
+    return;
+  }
   const id = String(productId);
   const idx = state.favorites.indexOf(id);
   if (idx >= 0) {
@@ -1951,10 +2102,17 @@ function toggleFavorite(productId) {
     state.favorites.push(id);
     showToast('Добавлено в избранное');
   }
-  localStorage.setItem('mp_favs_v2', JSON.stringify(state.favorites));
+  if (state.user) state.user.favorites = [...state.favorites];
+  userApiFetch('/api/account/favorites', {
+    method: 'PUT',
+    body: JSON.stringify({ favorites: state.favorites })
+  }).catch(() => {});
   updateFavBadge();
   renderAllProductViews();
   refreshActiveProductDetail();
+  if (state.currentPage === '/account' && state.accountTab === 'favorites') {
+    renderAccountPage();
+  }
   refreshIcons();
 }
 
@@ -1986,6 +2144,9 @@ function updateCartBadges() {
 }
 
 function pushCartItem(productId, title, variant, price, qty = 1, isCustomOnly = false) {
+  if (!requireAuthOrRedirect('Войдите или зарегистрируйтесь, чтобы добавлять товары в заказ', () => pushCartItem(productId, title, variant, price, qty, isCustomOnly))) {
+    return;
+  }
   const key = `${productId}::${variant}`;
   const existing = state.cart.find((c) => c.key === key);
   if (existing) {
@@ -2218,6 +2379,9 @@ function renderCartModal() {
 }
 
 function openCustomProductModal(productId) {
+  if (!requireAuthOrRedirect('Войдите или зарегистрируйтесь, чтобы оформить индивидуальный заказ', () => openCustomProductModal(productId))) {
+    return;
+  }
   const p = state.products.find((x) => String(x._id) === String(productId));
   if (!p) return;
 
@@ -2291,22 +2455,22 @@ function openCustomProductModal(productId) {
         <div class="cp-grid-2">
           <div class="cp-field">
             <label for="cpName">Ваше имя *</label>
-            <input type="text" id="cpName" required placeholder="Например: Азиза" />
+            <input type="text" id="cpName" required value="${escapeHtml(state.user?.fullName || '')}" placeholder="Например: Азиза" />
           </div>
           <div class="cp-field">
             <label for="cpPhone">Телефон *</label>
-            <input type="tel" id="cpPhone" required placeholder="+998 (90) 123-45-67" />
+            <input type="tel" id="cpPhone" required value="${escapeHtml(state.user?.phone || '')}" placeholder="+998 (90) 123-45-67" />
           </div>
         </div>
 
         <div class="cp-grid-2">
           <div class="cp-field">
             <label for="cpTelegram">Telegram (необязательно)</label>
-            <input type="text" id="cpTelegram" placeholder="@username" />
+            <input type="text" id="cpTelegram" value="${escapeHtml(state.user?.telegram || '')}" placeholder="@username" />
           </div>
           <div class="cp-field">
             <label for="cpCity">Город</label>
-            <input type="text" id="cpCity" value="г. Бухара" placeholder="г. Бухара" />
+            <input type="text" id="cpCity" value="${escapeHtml(state.user?.city || 'г. Бухара')}" placeholder="г. Бухара" />
           </div>
         </div>
 
@@ -2391,13 +2555,10 @@ function openCustomProductModal(productId) {
     };
 
     try {
-      const res = await fetch('/api/orders', {
+      const result = await userApiFetch('/api/orders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      const result = await res.json();
-      if (!res.ok) throw new Error(result.error || 'Не удалось отправить заявку');
 
       const orderNum = result.order?.orderNumber || 'MP-NEW';
       closeModal();
@@ -2411,9 +2572,28 @@ function openCustomProductModal(productId) {
 }
 
 function openCartModal(prefillTopic = '') {
+  if (!requireAuthOrRedirect('Войдите или зарегистрируйтесь, чтобы оформить заказ', () => openCartModal(prefillTopic))) {
+    return;
+  }
   const modal = document.getElementById('cartModal');
   const customCheck = document.getElementById('orderIsCustom');
   const notesEl = document.getElementById('orderNotes');
+
+  // Автоподстановка данных профиля в форму заказа
+  if (state.user) {
+    const nameEl = document.getElementById('orderName');
+    const phoneEl = document.getElementById('orderPhone');
+    const tgEl = document.getElementById('orderTelegramHandle');
+    const cityEl = document.getElementById('orderCity');
+    const cityLbl = document.getElementById('orderCityLabel');
+    if (nameEl && !nameEl.value) nameEl.value = state.user.fullName || '';
+    if (phoneEl && !phoneEl.value) phoneEl.value = state.user.phone || '';
+    if (tgEl && !tgEl.value) tgEl.value = state.user.telegram || '';
+    if (cityEl && state.user.city) {
+      cityEl.value = state.user.city;
+      if (cityLbl) cityLbl.textContent = state.user.city;
+    }
+  }
 
   if (prefillTopic) {
     if (customCheck) {
@@ -2518,13 +2698,10 @@ async function submitOrder(forceTelegram = false) {
   };
 
   try {
-    const res = await fetch('/api/orders', {
+    const result = await userApiFetch('/api/orders', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
-    const result = await res.json();
-    if (!res.ok) throw new Error(result.error || 'Ошибка отправки');
 
     const orderNum = result.order?.orderNumber || 'MP-NEW';
     const tgLink = buildTelegramOrderLink(payload, orderNum);
@@ -2751,6 +2928,9 @@ function bindStaticEvents() {
   });
 
   const toggleFavMode = () => {
+    if (!requireAuthOrRedirect('Войдите или зарегистрируйтесь, чтобы открыть избранное', () => toggleFavMode())) {
+      return;
+    }
     closeUzumCatalogModal();
     if (state.currentPage !== '/catalog') {
       state.onlyFavorites = true;
@@ -3286,3 +3466,484 @@ function bindStaticEvents() {
 }
 
 document.addEventListener('DOMContentLoaded', initApp);
+
+
+// ==================== AUTH & USER ACCOUNT DASHBOARD ====================
+function bindAuthEvents() {
+  document.getElementById('headerAccountBtn')?.addEventListener('click', () => {
+    navigateTo(state.user ? '/account' : '/auth');
+  });
+
+  document.querySelectorAll('[data-auth-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      switchAuthTab(btn.dataset.authTab);
+    });
+  });
+
+  document.querySelectorAll('[data-toggle-pwd]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const inp = document.getElementById(btn.dataset.togglePwd);
+      if (!inp) return;
+      const isPwd = inp.type === 'password';
+      inp.type = isPwd ? 'text' : 'password';
+      btn.innerHTML = `<i data-lucide="${isPwd ? 'eye-off' : 'eye'}"></i>`;
+      refreshIcons();
+    });
+  });
+
+  const regPhoneInp = document.getElementById('authRegPhone');
+  regPhoneInp?.addEventListener('input', (e) => {
+    e.target.value = formatUzPhoneLive(e.target.value);
+  });
+
+  // Вход (поддерживает и обычных пользователей, и вход в админ-панель через admin / пароль)
+  document.getElementById('userLoginForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const idVal = document.getElementById('authLoginId')?.value.trim() || '';
+    const pwdVal = document.getElementById('authLoginPwd')?.value || '';
+    const errBox = document.getElementById('authLoginError');
+    const submitBtn = document.getElementById('authLoginSubmitBtn');
+    if (errBox) {
+      errBox.classList.remove('show');
+      errBox.textContent = '';
+    }
+    if (submitBtn) submitBtn.disabled = true;
+
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: idVal, password: pwdVal })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Неверный логин или пароль');
+
+      if (json.role === 'admin' && json.adminToken) {
+        try {
+          sessionStorage.setItem('mp_admin_token', json.adminToken);
+        } catch {}
+        showToast('Вход в админ-панель...');
+        window.location.href = '/admin';
+        return;
+      }
+
+      setUserSession(json.token, json.user);
+      document.getElementById('userLoginForm')?.reset();
+      showToast(`С возвращением, ${json.user?.fullName || 'друг'}!`);
+
+      const pendingAction = state.postAuthAction;
+      const returnRoute = state.postAuthReturnRoute || '/account';
+      state.postAuthAction = null;
+      state.postAuthReturnRoute = '/';
+
+      navigateTo(pendingAction ? returnRoute : '/account');
+      if (typeof pendingAction === 'function') {
+        setTimeout(() => pendingAction(), 80);
+      }
+    } catch (err) {
+      if (errBox) {
+        errBox.textContent = err.message || 'Ошибка входа';
+        errBox.classList.add('show');
+      }
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+
+  // Регистрация нового пользователя
+  document.getElementById('userRegisterForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fullName = document.getElementById('authRegName')?.value.trim() || '';
+    const phone = document.getElementById('authRegPhone')?.value.trim() || '';
+    const telegram = document.getElementById('authRegTg')?.value.trim() || '';
+    const city = document.getElementById('authRegCity')?.value.trim() || 'г. Бухара';
+    const password = document.getElementById('authRegPwd')?.value || '';
+    const errBox = document.getElementById('authRegError');
+    const submitBtn = document.getElementById('authRegSubmitBtn');
+    if (errBox) {
+      errBox.classList.remove('show');
+      errBox.textContent = '';
+    }
+    if (submitBtn) submitBtn.disabled = true;
+
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fullName, phone, telegram, city, password })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Не удалось создать аккаунт');
+
+      setUserSession(json.token, json.user);
+      document.getElementById('userRegisterForm')?.reset();
+      fireConfetti();
+      showToast(`Добро пожаловать, ${json.user?.fullName || ''}!`);
+
+      const pendingAction = state.postAuthAction;
+      const returnRoute = state.postAuthReturnRoute || '/account';
+      state.postAuthAction = null;
+      state.postAuthReturnRoute = '/';
+
+      navigateTo(pendingAction ? returnRoute : '/account');
+      if (typeof pendingAction === 'function') {
+        setTimeout(() => pendingAction(), 80);
+      }
+    } catch (err) {
+      if (errBox) {
+        errBox.textContent = err.message || 'Ошибка регистрации';
+        errBox.classList.add('show');
+      }
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+}
+
+async function loadAndRenderAccountPage() {
+  if (!state.user) {
+    navigateTo('/auth', { skipPush: true });
+    return;
+  }
+  renderAccountPage(true);
+  try {
+    const res = await userApiFetch('/api/account/orders');
+    state.userOrders = Array.isArray(res.orders) ? res.orders : [];
+  } catch {
+    state.userOrders = [];
+  }
+  renderAccountPage(false);
+}
+
+function renderAccountPage(isLoadingOrders = false) {
+  const root = document.getElementById('accountPageRoot');
+  if (!root || !state.user) return;
+
+  const u = state.user;
+  const initials = String(u.fullName || 'MP')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() || '')
+    .join('') || 'MP';
+
+  const orders = state.userOrders || [];
+  const favProducts = (state.products || []).filter((p) => state.favorites.includes(String(p._id)));
+
+  const statusMeta = {
+    new: { label: 'Новый (можно отменить)', cls: 'st-new' },
+    processing: { label: 'В работе', cls: 'st-processing' },
+    shipped: { label: 'Отправлен', cls: 'st-shipped' },
+    completed: { label: 'Выполнен', cls: 'st-completed' },
+    cancelled: { label: 'Отменён', cls: 'st-cancelled' }
+  };
+
+  const tgUser = (state.settings.telegram || 'memoryprint_uz').replace(/^@/, '');
+
+  let bodyHtml = '';
+
+  if (state.accountTab === 'orders') {
+    if (isLoadingOrders) {
+      bodyHtml = `<div class="acc-empty-box"><i data-lucide="loader-2"></i><strong>Загружаем ваши заказы...</strong></div>`;
+    } else if (orders.length === 0) {
+      bodyHtml = `
+        <div class="acc-empty-box">
+          <i data-lucide="shopping-bag"></i>
+          <strong>У вас пока нет заказов</strong>
+          <span>Выберите фотоподарки, полиграфию или индивидуальный набор в каталоге.</span>
+          <button type="button" class="btn-primary" data-route="/catalog" style="margin-top:4px;">Перейти в каталог</button>
+        </div>`;
+    } else {
+      bodyHtml = `
+        <div class="acc-orders-list">
+          ${orders
+            .map((ord) => {
+              const st = statusMeta[ord.status] || statusMeta.new;
+              const dateStr = ord.createdAt
+                ? new Date(ord.createdAt).toLocaleString('ru-RU', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                  })
+                : '';
+              const items = Array.isArray(ord.items) ? ord.items : [];
+              const canCancel = ord.status === 'new';
+              const canRepeat = items.some((it) => Number(it.price) > 0 && it.productId);
+              const tgOrderUrl = `https://t.me/${tgUser}?text=${encodeURIComponent(
+                `Здравствуйте! Вопрос по заказу ${ord.orderNumber}`
+              )}`;
+
+              return `
+                <article class="acc-order-card">
+                  <div class="acc-order-top">
+                    <div>
+                      <span class="acc-order-num">Заказ ${escapeHtml(ord.orderNumber)}</span>
+                      <span class="acc-order-date">${escapeHtml(dateStr)}</span>
+                    </div>
+                    <span class="acc-status-badge ${st.cls}">${st.label}</span>
+                  </div>
+
+                  ${
+                    items.length
+                      ? `<div class="acc-order-items">
+                          ${items
+                            .map(
+                              (it) => `
+                              <div class="acc-order-item-row">
+                                <span>${escapeHtml(it.title)}${it.variant ? ` · ${escapeHtml(it.variant)}` : ''} × ${Number(it.qty) || 1}</span>
+                                <strong>${Number(it.price) > 0 ? escapeHtml(formatPrice(Number(it.price) * (Number(it.qty) || 1))) : 'По запросу'}</strong>
+                              </div>`
+                            )
+                            .join('')}
+                        </div>`
+                      : ''
+                  }
+
+                  ${ord.customDetails ? `<div class="acc-order-notes">${escapeHtml(ord.customDetails)}</div>` : ''}
+
+                  <div class="acc-order-bottom">
+                    <div class="acc-order-total">
+                      ${Number(ord.totalAmount) > 0 ? escapeHtml(formatPrice(ord.totalAmount)) : 'Индивидуальный расчёт'}
+                    </div>
+                    <div class="acc-order-actions">
+                      ${
+                        canCancel
+                          ? `<button type="button" class="acc-btn-cancel" data-acc-cancel="${escapeHtml(ord._id)}">
+                              <i data-lucide="x-circle"></i> Отменить заказ
+                            </button>`
+                          : ''
+                      }
+                      ${
+                        canRepeat
+                          ? `<button type="button" class="acc-btn-soft" data-acc-repeat="${escapeHtml(ord._id)}">
+                              <i data-lucide="rotate-ccw"></i> Повторить
+                            </button>`
+                          : ''
+                      }
+                      <a href="${escapeHtml(tgOrderUrl)}" target="_blank" rel="noopener" class="acc-btn-soft">
+                        <i data-lucide="send"></i> Написать по заказу
+                      </a>
+                    </div>
+                  </div>
+                </article>`;
+            })
+            .join('')}
+        </div>`;
+    }
+  } else if (state.accountTab === 'favorites') {
+    if (favProducts.length === 0) {
+      bodyHtml = `
+        <div class="acc-empty-box">
+          <i data-lucide="heart"></i>
+          <strong>Избранное пока пусто</strong>
+          <span>Нажимайте на сердечко на карточках, чтобы сохранить понравившиеся товары.</span>
+          <button type="button" class="btn-primary" data-route="/catalog" style="margin-top:4px;">Открыть каталог</button>
+        </div>`;
+    } else {
+      bodyHtml = `<div class="products-grid">${favProducts.map((p) => buildProductCardHtml(p, 'acc')).join('')}</div>`;
+    }
+  } else {
+    bodyHtml = `
+      <div class="acc-profile-grid">
+        <form id="accProfileForm" class="acc-panel">
+          <h2><i data-lucide="user-pen"></i> Личные данные</h2>
+          <div class="auth-field">
+            <label for="accProfName">Имя *</label>
+            <div class="auth-input-wrap">
+              <i data-lucide="user"></i>
+              <input type="text" id="accProfName" required value="${escapeHtml(u.fullName)}" />
+            </div>
+          </div>
+          <div class="auth-field">
+            <label for="accProfPhone">Номер телефона *</label>
+            <div class="auth-input-wrap">
+              <i data-lucide="phone"></i>
+              <input type="tel" id="accProfPhone" required value="${escapeHtml(u.phone)}" />
+            </div>
+          </div>
+          <div class="auth-grid-2">
+            <div class="auth-field">
+              <label for="accProfTg">Telegram</label>
+              <div class="auth-input-wrap">
+                <i data-lucide="send"></i>
+                <input type="text" id="accProfTg" value="${escapeHtml(u.telegram || '')}" placeholder="@username" />
+              </div>
+            </div>
+            <div class="auth-field">
+              <label for="accProfCity">Город</label>
+              <div class="auth-input-wrap">
+                <i data-lucide="map-pin"></i>
+                <input type="text" id="accProfCity" value="${escapeHtml(u.city || 'г. Бухара')}" />
+              </div>
+            </div>
+          </div>
+          <div class="auth-field">
+            <label for="accProfAddress">Адрес доставки (необязательно)</label>
+            <div class="auth-input-wrap">
+              <i data-lucide="home"></i>
+              <input type="text" id="accProfAddress" value="${escapeHtml(u.address || '')}" placeholder="Улица, дом, ориентир" />
+            </div>
+          </div>
+          <button type="submit" class="btn-primary auth-submit-btn">
+            <i data-lucide="save"></i> Сохранить данные
+          </button>
+        </form>
+
+        <form id="accPasswordForm" class="acc-panel">
+          <h2><i data-lucide="shield-check"></i> Смена пароля</h2>
+          <div class="auth-field">
+            <label for="accCurPwd">Текущий пароль *</label>
+            <div class="auth-input-wrap">
+              <i data-lucide="lock"></i>
+              <input type="password" id="accCurPwd" required placeholder="Введите текущий пароль" />
+            </div>
+          </div>
+          <div class="auth-field">
+            <label for="accNewPwd">Новый пароль (мин. 6 символов) *</label>
+            <div class="auth-input-wrap">
+              <i data-lucide="key-round"></i>
+              <input type="password" id="accNewPwd" required minlength="6" placeholder="Придумайте новый пароль" />
+            </div>
+          </div>
+          <button type="submit" class="btn-primary auth-submit-btn">
+            <i data-lucide="check"></i> Обновить пароль
+          </button>
+        </form>
+      </div>`;
+  }
+
+  root.innerHTML = `
+    <div class="acc-hero-card">
+      <div class="acc-user-left">
+        <div class="acc-avatar">${escapeHtml(initials)}</div>
+        <div class="acc-user-info">
+          <h1>${escapeHtml(u.fullName)}</h1>
+          <div class="acc-user-meta">
+            <span>${escapeHtml(u.phone)}</span>
+            ${u.city ? `<span>· ${escapeHtml(u.city)}</span>` : ''}
+            ${u.telegram ? `<span>· ${escapeHtml(u.telegram)}</span>` : ''}
+          </div>
+        </div>
+      </div>
+
+      <div class="acc-hero-right">
+        <div class="acc-stat-pill"><i data-lucide="shopping-bag"></i> Заказов: ${orders.length}</div>
+        <div class="acc-stat-pill"><i data-lucide="heart"></i> Избранное: ${favProducts.length}</div>
+        <button type="button" class="acc-logout-btn" id="accLogoutBtn">
+          <i data-lucide="log-out"></i> Выйти
+        </button>
+      </div>
+    </div>
+
+    <div class="acc-tabs">
+      <button type="button" class="acc-tab-btn ${state.accountTab === 'orders' ? 'active' : ''}" data-acc-tab="orders">
+        <i data-lucide="package"></i> Мои заказы (${orders.length})
+      </button>
+      <button type="button" class="acc-tab-btn ${state.accountTab === 'favorites' ? 'active' : ''}" data-acc-tab="favorites">
+        <i data-lucide="heart"></i> Избранное (${favProducts.length})
+      </button>
+      <button type="button" class="acc-tab-btn ${state.accountTab === 'profile' ? 'active' : ''}" data-acc-tab="profile">
+        <i data-lucide="settings"></i> Профиль и данные
+      </button>
+    </div>
+
+    ${bodyHtml}
+  `;
+
+  refreshIcons();
+
+  root.querySelectorAll('[data-acc-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.accountTab = btn.dataset.accTab;
+      renderAccountPage(false);
+    });
+  });
+
+  root.querySelector('#accLogoutBtn')?.addEventListener('click', () => {
+    clearUserSession(true);
+    navigateTo('/');
+  });
+
+  root.querySelectorAll('[data-acc-cancel]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const orderId = btn.dataset.accCancel;
+      if (!window.confirm('Отменить этот заказ?')) return;
+      btn.disabled = true;
+      try {
+        const res = await userApiFetch(`/api/account/orders/${orderId}/cancel`, { method: 'POST' });
+        const idx = state.userOrders.findIndex((o) => String(o._id) === String(orderId));
+        if (idx >= 0 && res.order) state.userOrders[idx] = res.order;
+        showToast('Заказ отменён');
+        renderAccountPage(false);
+      } catch (err) {
+        showToast(err.message || 'Не удалось отменить заказ');
+        btn.disabled = false;
+      }
+    });
+  });
+
+  root.querySelectorAll('[data-acc-repeat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ord = state.userOrders.find((o) => String(o._id) === String(btn.dataset.accRepeat));
+      if (!ord || !Array.isArray(ord.items)) return;
+      let added = 0;
+      ord.items.forEach((it) => {
+        if (Number(it.price) > 0 && it.productId) {
+          pushCartItem(String(it.productId), it.title, it.variant || '', Number(it.price), Number(it.qty) || 1, false);
+          added++;
+        }
+      });
+      if (added > 0) {
+        showToast('Товары из заказа добавлены в корзину');
+        openCartModal();
+      }
+    });
+  });
+
+  const profPhone = root.querySelector('#accProfPhone');
+  profPhone?.addEventListener('input', (e) => {
+    e.target.value = formatUzPhoneLive(e.target.value);
+  });
+
+  root.querySelector('#accProfileForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await userApiFetch('/api/account/profile', {
+        method: 'PUT',
+        body: JSON.stringify({
+          fullName: root.querySelector('#accProfName')?.value.trim(),
+          phone: root.querySelector('#accProfPhone')?.value.trim(),
+          telegram: root.querySelector('#accProfTg')?.value.trim(),
+          city: root.querySelector('#accProfCity')?.value.trim(),
+          address: root.querySelector('#accProfAddress')?.value.trim()
+        })
+      });
+      if (res.user) {
+        setUserSession(state.userToken, res.user);
+        showToast('Данные профиля обновлены');
+        renderAccountPage(false);
+      }
+    } catch (err) {
+      showToast(err.message || 'Ошибка сохранения профиля');
+    }
+  });
+
+  root.querySelector('#accPasswordForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await userApiFetch('/api/account/password', {
+        method: 'PUT',
+        body: JSON.stringify({
+          currentPassword: root.querySelector('#accCurPwd')?.value || '',
+          newPassword: root.querySelector('#accNewPwd')?.value || ''
+        })
+      });
+      root.querySelector('#accPasswordForm')?.reset();
+      showToast('Пароль успешно изменён');
+    } catch (err) {
+      showToast(err.message || 'Не удалось сменить пароль');
+    }
+  });
+}

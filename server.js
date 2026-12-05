@@ -14,7 +14,7 @@ const crypto = require('crypto');
 const multer = require('multer');
 
 const store = require('./models/db');
-const { Product } = require('./models/schemas');
+const { Product, User, Order } = require('./models/schemas');
 const telegramBot = require('./services/telegramBot');
 const mediaService = require('./services/mediaService');
 
@@ -150,7 +150,7 @@ app.get('/sitemap.xml', async (_req, res) => {
 });
 
 // Dedicated clean page routes (placed before static so /catalog serves the Catalog page while /catalog/*.jpg serves images)
-app.get(['/', '/catalog', '/pdf', '/prices', '/delivery', '/contacts', '/product/:id'], (_req, res) => {
+app.get(['/', '/catalog', '/pdf', '/prices', '/delivery', '/contacts', '/product/:id', '/auth', '/login', '/register', '/account'], (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
@@ -191,6 +191,91 @@ function requireAdmin(req, res, next) {
   next();
 }
 
+// ==================== USER AUTH & PASSWORD HELPERS ====================
+function normalizePhoneDigits(raw) {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 9) digits = `998${digits}`;
+  else if (digits.length === 10 && digits.startsWith('8')) digits = `998${digits.slice(1)}`;
+  return digits;
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, storedHash) {
+  if (!storedHash || !storedHash.includes(':')) return false;
+  const [salt, expectedHex] = storedHash.split(':');
+  try {
+    const derived = crypto.scryptSync(String(password), salt, 64);
+    const expected = Buffer.from(expectedHex, 'hex');
+    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function signUserToken(userId) {
+  const payload = Buffer.from(
+    JSON.stringify({ uid: String(userId), role: 'user', exp: Date.now() + 1000 * 60 * 60 * 24 * 30 })
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', ADMIN_SECRET).update(`u:${payload}`).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyUserToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const [payload, sig] = token.split('.');
+  const expected = crypto.createHmac('sha256', ADMIN_SECRET).update(`u:${payload}`).digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (decoded && decoded.uid && decoded.exp > Date.now()) return decoded;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function publicUserDto(u) {
+  if (!u) return null;
+  return {
+    id: String(u._id),
+    fullName: u.fullName || '',
+    phone: u.phone || '',
+    telegram: u.telegram || '',
+    city: u.city || 'г. Бухара',
+    address: u.address || '',
+    favorites: Array.isArray(u.favorites) ? u.favorites : [],
+    createdAt: u.createdAt
+  };
+}
+
+async function requireUser(req, res, next) {
+  res.setHeader('Cache-Control', 'no-store');
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const decoded = verifyUserToken(token);
+  if (!decoded) {
+    return res.status(401).json({ error: 'Войдите или зарегистрируйтесь для продолжения' });
+  }
+  try {
+    const user = await User.findById(decoded.uid).lean();
+    if (!user) {
+      return res.status(401).json({ error: 'Аккаунт не найден — войдите снова' });
+    }
+    req.user = user;
+    next();
+  } catch (err) {
+    return res.status(500).json({ error: 'Ошибка проверки аккаунта' });
+  }
+}
+
 // ==================== PUBLIC API ====================
 app.get('/api/bootstrap', async (_req, res) => {
   try {
@@ -202,13 +287,192 @@ app.get('/api/bootstrap', async (_req, res) => {
   }
 });
 
-app.post('/api/orders', async (req, res) => {
+// ==================== USER AUTH & ACCOUNT API ====================
+app.post('/api/auth/register', async (req, res) => {
+  try {
+    const { fullName, phone, password, telegram, city } = req.body || {};
+    const cleanName = String(fullName || '').trim();
+    const cleanPhone = String(phone || '').trim();
+    const phoneDigits = normalizePhoneDigits(cleanPhone);
+    const cleanPassword = String(password || '');
+
+    if (cleanName.length < 2) {
+      return res.status(400).json({ error: 'Введите ваше имя (минимум 2 символа)' });
+    }
+    if (phoneDigits.length < 9) {
+      return res.status(400).json({ error: 'Введите корректный номер телефона' });
+    }
+    if (cleanPassword.length < 6) {
+      return res.status(400).json({ error: 'Пароль должен содержать минимум 6 символов' });
+    }
+
+    const exists = await User.findOne({ phoneDigits }).lean();
+    if (exists) {
+      return res.status(409).json({ error: 'Аккаунт с этим номером уже существует — попробуйте войти' });
+    }
+
+    const created = await User.create({
+      fullName: cleanName,
+      phone: cleanPhone,
+      phoneDigits,
+      telegram: String(telegram || '').trim(),
+      city: String(city || 'г. Бухара').trim() || 'г. Бухара',
+      passwordHash: hashPassword(cleanPassword),
+      favorites: []
+    });
+
+    const token = signUserToken(created._id);
+    return res.status(201).json({ ok: true, role: 'user', token, user: publicUserDto(created.toObject()) });
+  } catch (err) {
+    console.error('POST /api/auth/register error:', err);
+    return res.status(500).json({ error: 'Не удалось завершить регистрацию' });
+  }
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const { identifier, password } = req.body || {};
+    const cleanId = String(identifier || '').trim();
+    const cleanPassword = String(password || '');
+
+    if (!cleanId || !cleanPassword) {
+      return res.status(400).json({ error: 'Введите телефон (или логин) и пароль' });
+    }
+
+    // Вход в админ-панель через единую форму входа
+    if (cleanId.toLowerCase() === ADMIN_LOGIN.toLowerCase() && cleanPassword === ADMIN_PASSWORD) {
+      const adminToken = signAdminToken(ADMIN_LOGIN);
+      return res.json({ ok: true, role: 'admin', adminToken, login: ADMIN_LOGIN });
+    }
+
+    const phoneDigits = normalizePhoneDigits(cleanId);
+    const query =
+      phoneDigits.length >= 9
+        ? { $or: [{ phoneDigits }, { login: cleanId.toLowerCase() }] }
+        : { login: cleanId.toLowerCase() };
+
+    const user = await User.findOne(query).lean();
+    if (!user || !verifyPassword(cleanPassword, user.passwordHash)) {
+      return res.status(401).json({ error: 'Неверный телефон/логин или пароль' });
+    }
+
+    const token = signUserToken(user._id);
+    return res.json({ ok: true, role: 'user', token, user: publicUserDto(user) });
+  } catch (err) {
+    console.error('POST /api/auth/login error:', err);
+    return res.status(500).json({ error: 'Ошибка входа в аккаунт' });
+  }
+});
+
+app.get('/api/auth/me', requireUser, (req, res) => {
+  res.json({ ok: true, user: publicUserDto(req.user) });
+});
+
+app.put('/api/account/profile', requireUser, async (req, res) => {
+  try {
+    const { fullName, phone, telegram, city, address } = req.body || {};
+    const cleanName = String(fullName || '').trim();
+    const cleanPhone = String(phone || '').trim();
+    const phoneDigits = normalizePhoneDigits(cleanPhone);
+
+    if (cleanName.length < 2) {
+      return res.status(400).json({ error: 'Укажите корректное имя' });
+    }
+    if (phoneDigits.length < 9) {
+      return res.status(400).json({ error: 'Укажите корректный номер телефона' });
+    }
+
+    const conflict = await User.findOne({ phoneDigits, _id: { $ne: req.user._id } }).lean();
+    if (conflict) {
+      return res.status(409).json({ error: 'Этот номер телефона уже привязан к другому аккаунту' });
+    }
+
+    const updated = await User.findByIdAndUpdate(
+      req.user._id,
+      {
+        fullName: cleanName,
+        phone: cleanPhone,
+        phoneDigits,
+        telegram: String(telegram || '').trim(),
+        city: String(city || 'г. Бухара').trim() || 'г. Бухара',
+        address: String(address || '').trim()
+      },
+      { new: true }
+    ).lean();
+
+    return res.json({ ok: true, user: publicUserDto(updated) });
+  } catch (err) {
+    console.error('PUT /api/account/profile error:', err);
+    return res.status(500).json({ error: 'Не удалось обновить профиль' });
+  }
+});
+
+app.put('/api/account/password', requireUser, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (!verifyPassword(String(currentPassword || ''), req.user.passwordHash)) {
+      return res.status(400).json({ error: 'Текущий пароль указан неверно' });
+    }
+    if (String(newPassword || '').length < 6) {
+      return res.status(400).json({ error: 'Новый пароль должен быть не короче 6 символов' });
+    }
+    await User.findByIdAndUpdate(req.user._id, { passwordHash: hashPassword(newPassword) });
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(500).json({ error: 'Не удалось сменить пароль' });
+  }
+});
+
+app.put('/api/account/favorites', requireUser, async (req, res) => {
+  try {
+    const favs = Array.isArray(req.body?.favorites)
+      ? Array.from(new Set(req.body.favorites.map((x) => String(x || '').trim()).filter(Boolean)))
+      : [];
+    const updated = await User.findByIdAndUpdate(req.user._id, { favorites: favs }, { new: true }).lean();
+    return res.json({ ok: true, favorites: updated?.favorites || [] });
+  } catch (err) {
+    return res.status(500).json({ error: 'Не удалось обновить избранное' });
+  }
+});
+
+app.get('/api/account/orders', requireUser, async (req, res) => {
+  try {
+    const orders = await Order.find({ userId: String(req.user._id) })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    return res.json({ ok: true, orders });
+  } catch (err) {
+    return res.status(500).json({ error: 'Не удалось загрузить заказы' });
+  }
+});
+
+app.post('/api/account/orders/:id/cancel', requireUser, async (req, res) => {
+  try {
+    const order = await Order.findOne({ _id: req.params.id, userId: String(req.user._id) });
+    if (!order) {
+      return res.status(404).json({ error: 'Заказ не найден' });
+    }
+    if (order.status !== 'new') {
+      return res.status(400).json({
+        error: 'Работа над заказом уже началась — отменить его нельзя. Напишите нам в Telegram.'
+      });
+    }
+    order.status = 'cancelled';
+    await order.save();
+    return res.json({ ok: true, order: order.toObject() });
+  } catch (err) {
+    return res.status(400).json({ error: 'Не удалось отменить заказ' });
+  }
+});
+
+app.post('/api/orders', requireUser, async (req, res) => {
   try {
     const { customerName, phone } = req.body || {};
     if (!customerName || !phone) {
       return res.status(400).json({ error: 'Пожалуйста, укажите ваше имя и телефон' });
     }
-    const order = await store.createOrder(req.body);
+    const order = await store.createOrder({ ...req.body, userId: String(req.user._id) });
     // Если клиент выбрал «Нужен свой дизайн» — отправляем заказ в Telegram-бот (не блокируя ответ)
     telegramBot.notifyOrder(order).catch((err) => {
       console.error('TelegramBot notifyOrder error:', err.message || err);
