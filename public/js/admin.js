@@ -373,14 +373,8 @@ function syncMobileBarsVisibility(loggedIn) {
 }
 
 function logoutAdmin() {
-  adminState.token = '';
   adminState.editorDirty = false;
-  try {
-    localStorage.removeItem('mp_admin_token');
-    localStorage.removeItem('mp_user_token');
-    sessionStorage.removeItem('mp_admin_token');
-  } catch {}
-  window.location.replace('/auth');
+  window.location.replace('/account');
 }
 
 function switchAdminTab(tabName, updateUrl = true) {
