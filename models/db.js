@@ -147,10 +147,19 @@ async function saveProduct(payload, id = null) {
       : (await Product.countDocuments()) + 1;
   }
 
-  const numericPrice = Number(payload.price) || 0;
-  const autoPriceLabel =
-    String(payload.priceLabel || '').trim() ||
-    (numericPrice > 0 ? `от ${numericPrice.toLocaleString('ru-RU')} сум/шт` : 'по запросу');
+  const isCustomOnly = Boolean(payload.isCustomOnly);
+  const numericPrice = isCustomOnly ? 0 : Number(payload.price) || 0;
+  const autoPriceLabel = isCustomOnly
+    ? 'По запросу'
+    : String(payload.priceLabel || '').trim() ||
+      (numericPrice > 0 ? `от ${numericPrice.toLocaleString('ru-RU')} сум/шт` : 'По запросу');
+
+  const cleanCustomFields = Array.isArray(payload.customFields)
+    ? payload.customFields.map((s) => String(s || '').trim()).filter(Boolean)
+    : String(payload.customFields || '')
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
 
   const RANDOM_THEMES = ['pink', 'amber', 'purple', 'peach', 'mint', 'sky', 'rose'];
   const pickRandomTheme = () => RANDOM_THEMES[Math.floor(Math.random() * RANDOM_THEMES.length)];
@@ -187,8 +196,10 @@ async function saveProduct(payload, id = null) {
     cardStyle: 'photo',
     themeColor: payload.themeColor || pickRandomTheme(),
     isPdf: Boolean(payload.isPdf || payload.categorySlug === 'pdf-format'),
-    isCustomOnly: Boolean(payload.isCustomOnly),
-    variants: Array.isArray(payload.variants) ? payload.variants : [],
+    isCustomOnly,
+    customHint: String(payload.customHint || '').trim(),
+    customFields: cleanCustomFields,
+    variants: isCustomOnly ? [] : Array.isArray(payload.variants) ? payload.variants : [],
     order: autoOrder,
     active: payload.active !== false
   };

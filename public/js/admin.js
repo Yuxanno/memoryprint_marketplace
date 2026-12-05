@@ -648,25 +648,36 @@ function openProductModal(item = null) {
     : [];
 
   const chosenCatInit = cats.find((c) => c.slug === (item?.categorySlug || cats[0]?.slug));
-  const initialPrice = Number(item?.price || 15000);
+  const initIsCustom = Boolean(item?.isCustomOnly);
+  const initialPrice = initIsCustom ? 0 : Number(item?.price || 15000);
 
   const draft = {
     title: item?.title || '',
     categorySlug: item?.categorySlug || cats[0]?.slug || 'vizitki-i-flaery',
     badge: item ? String(item.badge || '').trim() : '',
     price: initialPrice,
-    priceLabel: makeAutoProductPriceLabel(initialPrice),
+    priceLabel: initIsCustom ? 'По запросу' : makeAutoProductPriceLabel(initialPrice),
     description: item?.description || '',
     images: [...initialImages],
     previewPhotoIdx: 0,
     cardStyle: 'photo',
     themeColor: item?.themeColor || getRandomCardTheme(),
     icon: item?.icon || chosenCatInit?.icon || 'camera',
-    isCustomOnly: Boolean(item?.isCustomOnly),
+    isCustomOnly: initIsCustom,
+    customHint: String(item?.customHint || ''),
+    customFields: Array.isArray(item?.customFields) ? item.customFields.filter(Boolean) : [],
     variants: Array.isArray(item?.variants) ? item.variants.map((v) => ({ ...v })) : []
   };
 
   const badgesPreset = ['', 'Хит продаж', 'Новинка', 'Подарок', 'Для бизнеса', 'Премиум', 'PDF набор'];
+  const customFieldPresets = [
+    'Формат / размер',
+    'Количество (тираж)',
+    'Имя / надпись',
+    'Бюджет',
+    'Дата / срок',
+    'Пожелания по дизайну'
+  ];
 
   const html = `
     <div class="studio-split">
@@ -702,7 +713,7 @@ function openProductModal(item = null) {
             </select>
           </div>
 
-          <div class="field">
+          <div class="field" id="pPriceFieldWrap" style="display:${draft.isCustomOnly ? 'none' : 'grid'};">
             <label>Цена (автоподпись: от сум/шт) *</label>
             <div class="price-input-with-suffix">
               <input
@@ -710,10 +721,41 @@ function openProductModal(item = null) {
                 inputmode="numeric"
                 id="pPriceInp"
                 value="${esc(formatNumberSpaced(draft.price))}"
-                required
+                ${draft.isCustomOnly ? '' : 'required'}
                 placeholder="15 000"
               />
               <span class="input-unit-suffix">сум/шт</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ПЕРЕКЛЮЧАТЕЛЬ: ИНДИВИДУАЛЬНЫЙ ТОВАР БЕЗ ЦЕНЫ -->
+        <div class="field" style="background:#fff7fa; border:1.5px dashed #ebb6ca; border-radius:14px; padding:10px 12px;">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--ink-950);font-weight:800;font-size:12.5px;margin:0;">
+            <input type="checkbox" id="pCustomCheck" ${draft.isCustomOnly ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--rose-600);" />
+            <span>Индивидуальный товар (без цены — клиент заполняет свои данные для заказа)</span>
+          </label>
+
+          <div id="pCustomConfigBox" style="display:${draft.isCustomOnly ? 'grid' : 'none'}; gap:10px; margin-top:10px; padding-top:10px; border-top:1px dashed #edd0dc;">
+            <div class="field" style="margin:0;">
+              <label>Подсказка для клиента (уникальная для этого товара)</label>
+              <input type="text" id="pCustomHintInp" value="${esc(draft.customHint)}" placeholder="Например: Укажите размер, количество и пожелания — рассчитаем цену за 10 минут" />
+            </div>
+
+            <div class="field" style="margin:0;">
+              <label>Какие поля спросить у клиента для этого товара?</label>
+              <div class="chips-row" id="pCustomFieldPresetsRow" style="margin-bottom:6px;">
+                ${customFieldPresets
+                  .map(
+                    (pf) =>
+                      `<button type="button" class="quick-pick-chip" data-add-cfield="${esc(pf)}">+ ${esc(pf)}</button>`
+                  )
+                  .join('')}
+              </div>
+              <div class="dyn-rows-list" id="pCustomFieldsList"></div>
+              <button type="button" class="btn btn-outline" id="pAddCustomFieldBtn" style="justify-self:start; margin-top:6px;">
+                <i data-lucide="plus"></i> Добавить своё поле
+              </button>
             </div>
           </div>
         </div>
@@ -757,7 +799,7 @@ function openProductModal(item = null) {
         </div>
 
         <!-- Дополнительные функции: варианты размера / цены -->
-        <details class="compact-extra-details" ${draft.variants.length > 0 ? 'open' : ''}>
+        <details class="compact-extra-details" id="pVariantsDetails" style="display:${draft.isCustomOnly ? 'none' : ''};" ${draft.variants.length > 0 ? 'open' : ''}>
           <summary>
             <span><i data-lucide="sliders-horizontal"></i> Варианты размера / тиража (${draft.variants.length})</span>
             <i data-lucide="chevron-down"></i>
@@ -767,12 +809,6 @@ function openProductModal(item = null) {
             <button type="button" class="btn btn-outline" id="pAddVariantBtn" style="justify-self:start;">
               <i data-lucide="plus"></i> Добавить вариант цены / формата
             </button>
-
-            <div style="display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px; font-weight:700; padding-top:4px; border-top:1px dashed var(--border);">
-              <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
-                <input type="checkbox" id="pCustomCheck" ${draft.isCustomOnly ? 'checked' : ''} /> Заказ со своим фото в Telegram
-              </label>
-            </div>
           </div>
         </details>
 
@@ -902,7 +938,7 @@ function openProductModal(item = null) {
           ${esc(draft.description || 'Короткое описание материалов, формата или комплектации.')}
         </p>
         ${
-          draft.variants.length > 0
+          !draft.isCustomOnly && draft.variants.length > 0
             ? `<select style="width:100%;padding:5px 8px;border-radius:9px;border:1px solid #f0d5e0;background:#fff9fb;font-size:11px;font-weight:700;margin-bottom:6px;">
                 ${draft.variants.map((v) => `<option>${esc(v.label || fmtSum(v.price))}</option>`).join('')}
               </select>`
@@ -910,13 +946,19 @@ function openProductModal(item = null) {
         }
         <div class="live-prod-bottom">
           <strong class="live-prod-price-text">
-            ${esc(draft.priceLabel)}
+            ${esc(draft.isCustomOnly ? 'По запросу' : draft.priceLabel)}
           </strong>
           <div style="display:flex;align-items:center;gap:5px;">
-            <span class="live-prod-tg-mini"><i data-lucide="send"></i></span>
-            <span class="btn btn-rose" style="padding:6px 10px;font-size:11px;pointer-events:none;border-radius:9px;">
-              <i data-lucide="plus"></i> В заказ
-            </span>
+            ${
+              draft.isCustomOnly
+                ? `<span class="btn btn-rose" style="padding:6px 10px;font-size:11px;pointer-events:none;border-radius:9px;">
+                     <i data-lucide="sparkles"></i> Заказать
+                   </span>`
+                : `<span class="live-prod-tg-mini"><i data-lucide="send"></i></span>
+                   <span class="btn btn-rose" style="padding:6px 10px;font-size:11px;pointer-events:none;border-radius:9px;">
+                     <i data-lucide="plus"></i> В заказ
+                   </span>`
+            }
           </div>
         </div>
       </div>
@@ -924,8 +966,28 @@ function openProductModal(item = null) {
     refreshAdminIcons();
   };
 
+  const renderCustomFieldsRows = () => {
+    const wrap = document.getElementById('pCustomFieldsList');
+    if (!wrap) return;
+    if (!draft.customFields.length) {
+      wrap.innerHTML = `<div style="font-size:11.5px;color:var(--ink-500);padding:4px 2px;">Поля не добавлены — клиент увидит стандартное поле «Опишите пожелания».</div>`;
+      return;
+    }
+    wrap.innerHTML = draft.customFields
+      .map(
+        (label, idx) => `
+        <div class="dyn-row" style="grid-template-columns:1fr auto;">
+          <input type="text" placeholder="Название поля (напр. Возраст ребёнка)" value="${esc(label)}" data-cfield-idx="${idx}" />
+          <button type="button" class="btn btn-danger dyn-del-btn" data-cfield-del="${idx}" title="Удалить поле"><i data-lucide="trash-2"></i></button>
+        </div>`
+      )
+      .join('');
+    refreshAdminIcons();
+  };
+
   renderPhotosGrid();
   renderVariantsRows();
+  renderCustomFieldsRows();
   renderLiveProductPreview();
 
   // Live bindings
@@ -1045,19 +1107,69 @@ function openProductModal(item = null) {
     renderLiveProductPreview();
   });
 
+  document.getElementById('pCustomCheck')?.addEventListener('change', (e) => {
+    draft.isCustomOnly = Boolean(e.target.checked);
+    const priceWrap = document.getElementById('pPriceFieldWrap');
+    const priceInp = document.getElementById('pPriceInp');
+    const customBox = document.getElementById('pCustomConfigBox');
+    const varDetails = document.getElementById('pVariantsDetails');
+    if (priceWrap) priceWrap.style.display = draft.isCustomOnly ? 'none' : 'grid';
+    if (priceInp) {
+      if (draft.isCustomOnly) priceInp.removeAttribute('required');
+      else priceInp.setAttribute('required', 'required');
+    }
+    if (customBox) customBox.style.display = draft.isCustomOnly ? 'grid' : 'none';
+    if (varDetails) varDetails.style.display = draft.isCustomOnly ? 'none' : '';
+    renderLiveProductPreview();
+  });
+
+  document.getElementById('pCustomHintInp')?.addEventListener('input', (e) => {
+    draft.customHint = e.target.value;
+  });
+
+  document.getElementById('pCustomFieldPresetsRow')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-add-cfield]');
+    if (!chip) return;
+    const val = chip.dataset.addCfield;
+    if (val && !draft.customFields.includes(val)) {
+      draft.customFields.push(val);
+      renderCustomFieldsRows();
+    }
+  });
+
+  document.getElementById('pAddCustomFieldBtn')?.addEventListener('click', () => {
+    draft.customFields.push('');
+    renderCustomFieldsRows();
+  });
+
+  document.getElementById('pCustomFieldsList')?.addEventListener('input', (e) => {
+    if (e.target.dataset.cfieldIdx !== undefined) {
+      draft.customFields[Number(e.target.dataset.cfieldIdx)] = e.target.value;
+    }
+  });
+
+  document.getElementById('pCustomFieldsList')?.addEventListener('click', (e) => {
+    const del = e.target.closest('[data-cfield-del]');
+    if (!del) return;
+    draft.customFields.splice(Number(del.dataset.cfieldDel), 1);
+    renderCustomFieldsRows();
+  });
+
   document.getElementById('productStudioForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const chosenCat = cats.find((c) => c.slug === draft.categorySlug);
-    const cleanVariants = draft.variants.filter((v) => String(v.label || '').trim());
+    const isCustom = Boolean(document.getElementById('pCustomCheck')?.checked);
+    const cleanVariants = isCustom ? [] : draft.variants.filter((v) => String(v.label || '').trim());
     const cleanImages = draft.images.filter(Boolean);
+    const cleanCustomFields = draft.customFields.map((s) => String(s || '').trim()).filter(Boolean);
 
     const payload = {
       title: draft.title.trim(),
       categorySlug: draft.categorySlug,
       categoryName: chosenCat ? chosenCat.name : '',
       badge: String(draft.badge || '').trim(),
-      price: draft.price,
-      priceLabel: makeAutoProductPriceLabel(draft.price),
+      price: isCustom ? 0 : draft.price,
+      priceLabel: isCustom ? 'По запросу' : makeAutoProductPriceLabel(draft.price),
       description: draft.description.trim(),
       image: cleanImages[0] || '',
       images: cleanImages,
@@ -1066,7 +1178,9 @@ function openProductModal(item = null) {
       icon: chosenCat?.icon || draft.icon || 'camera',
       catalogSheet: '',
       isPdf: draft.categorySlug === 'pdf-format',
-      isCustomOnly: Boolean(document.getElementById('pCustomCheck')?.checked),
+      isCustomOnly: isCustom,
+      customHint: isCustom ? String(draft.customHint || '').trim() : '',
+      customFields: isCustom ? cleanCustomFields : [],
       active: true,
       variants: cleanVariants
     };

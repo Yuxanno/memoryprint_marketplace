@@ -537,6 +537,11 @@ function isVideoUrl(url) {
   return /\.(mp4|webm|mov|m4v|ogv|ogg)(\?|#|$)/i.test(String(url || ''));
 }
 
+function isCustomProduct(p) {
+  if (!p) return false;
+  return Boolean(p.isCustomOnly) || (!(Number(p.price) > 0) && (!Array.isArray(p.variants) || p.variants.length === 0));
+}
+
 function getProductPhotos(p) {
   if (!p) return [];
   const arr = Array.isArray(p.images) ? p.images.filter(Boolean) : [];
@@ -558,16 +563,18 @@ function buildProductCardHtml(p, contextPrefix = 'cat') {
   const catLabel = escapeHtml(
     p.categoryName || (state.categories.find((c) => c.slug === p.categorySlug)?.shortName ?? 'Каталог')
   );
-  const variants = Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : null;
+  const isCustom = isCustomProduct(p);
+  const variants = !isCustom && Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : null;
   const chosenVarIdx = variants
     ? Math.max(0, Math.min(Number(state.selectedVariants[String(p._id)] || 0), variants.length - 1))
     : 0;
   const activeVariantLabel = variants ? variants[chosenVarIdx].label : '';
-  const shownPriceText =
-    variants && chosenVarIdx > 0 && Number(variants[chosenVarIdx].price) > 0
+  const shownPriceText = isCustom
+    ? 'По запросу'
+    : variants && chosenVarIdx > 0 && Number(variants[chosenVarIdx].price) > 0
       ? formatPrice(variants[chosenVarIdx].price)
       : p.priceLabel;
-  const currentInCart = getProductCartQty(String(p._id), activeVariantLabel);
+  const currentInCart = isCustom ? 0 : getProductCartQty(String(p._id), activeVariantLabel);
 
   return `
     <article class="product-card" data-product-id="${pid}" data-card-ctx="${contextPrefix}">
@@ -631,27 +638,33 @@ function buildProductCardHtml(p, contextPrefix = 'cat') {
         }
 
         <div class="product-footer">
-          <span class="product-price" id="${priceDomId}">${escapeHtml(shownPriceText)}</span>
+          <span class="product-price ${isCustom ? 'is-custom-price' : ''}" id="${priceDomId}">${escapeHtml(shownPriceText)}</span>
           <div class="product-actions">
-            <button
-              type="button"
-              class="btn-card-tg"
-              title="Заказать индивидуально в Telegram"
-              data-open-custom="${escapeHtml(p.title)}"
-            >
-              <i data-lucide="send"></i>
-            </button>
-
             ${
-              currentInCart > 0
-                ? `<div class="inline-card-stepper">
-                    <button type="button" class="step-inline-btn" data-card-step-dec="${pid}" data-sel-id="${selectId}">−</button>
-                    <span class="step-inline-qty">${currentInCart}</span>
-                    <button type="button" class="step-inline-btn" data-card-step-inc="${pid}" data-sel-id="${selectId}">+</button>
-                  </div>`
-                : `<button type="button" class="btn-card-add" data-add-cart="${pid}" data-sel-id="${selectId}">
-                    <i data-lucide="plus"></i> В заказ
+              isCustom
+                ? `<button type="button" class="btn-card-add btn-card-custom-req" data-open-custom-product="${pid}">
+                    <i data-lucide="sparkles"></i> Заказать
                   </button>`
+                : `<button
+                    type="button"
+                    class="btn-card-tg"
+                    title="Заказать индивидуально в Telegram"
+                    data-open-custom="${escapeHtml(p.title)}"
+                  >
+                    <i data-lucide="send"></i>
+                  </button>
+
+                  ${
+                    currentInCart > 0
+                      ? `<div class="inline-card-stepper">
+                          <button type="button" class="step-inline-btn" data-card-step-dec="${pid}" data-sel-id="${selectId}">−</button>
+                          <span class="step-inline-qty">${currentInCart}</span>
+                          <button type="button" class="step-inline-btn" data-card-step-inc="${pid}" data-sel-id="${selectId}">+</button>
+                        </div>`
+                      : `<button type="button" class="btn-card-add" data-add-cart="${pid}" data-sel-id="${selectId}">
+                          <i data-lucide="plus"></i> В заказ
+                        </button>`
+                  }`
             }
           </div>
         </div>
@@ -1386,8 +1399,9 @@ function renderProductDetailPage(idOrSlug) {
   }
 
   const pid = String(p._id);
+  const isCustom = isCustomProduct(p);
   const photos = getProductPhotos(p);
-  const variants = Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : null;
+  const variants = !isCustom && Array.isArray(p.variants) && p.variants.length > 0 ? p.variants : null;
   let activePhotoIdx = Number(state.pdPhotoIdx?.[pid] || 0);
   if (activePhotoIdx >= photos.length) activePhotoIdx = 0;
 
@@ -1395,10 +1409,14 @@ function renderProductDetailPage(idOrSlug) {
   if (!variants || chosenVarIdx >= variants.length) chosenVarIdx = 0;
 
   const chosenVar = variants ? variants[chosenVarIdx] : null;
-  const activePrice = chosenVar ? Number(chosenVar.price) || 0 : Number(p.price) || 0;
-  const activePriceLabel = chosenVar ? formatPrice(activePrice) : p.priceLabel || formatPrice(activePrice);
+  const activePrice = isCustom ? 0 : chosenVar ? Number(chosenVar.price) || 0 : Number(p.price) || 0;
+  const activePriceLabel = isCustom
+    ? 'Индивидуальный расчёт'
+    : chosenVar
+      ? formatPrice(activePrice)
+      : p.priceLabel || formatPrice(activePrice);
   const activeVariantLabel = chosenVar ? chosenVar.label : '';
-  const inCartQty = getProductCartQty(pid, activeVariantLabel);
+  const inCartQty = isCustom ? 0 : getProductCartQty(pid, activeVariantLabel);
   const isFav = state.favorites.includes(pid);
   const catObj = state.categories.find((c) => c.slug === p.categorySlug);
   const catName = p.categoryName || catObj?.name || 'Каталог';
@@ -1521,25 +1539,35 @@ function renderProductDetailPage(idOrSlug) {
 
           <div class="pd-cta-stack">
             ${
-              inCartQty > 0
-                ? `<div class="pd-in-cart-row">
-                    <div class="pd-stepper">
-                      <button type="button" class="pd-step-btn" id="pdStepDec" aria-label="Уменьшить">−</button>
-                      <span class="pd-step-qty">${inCartQty} шт.</span>
-                      <button type="button" class="pd-step-btn" id="pdStepInc" aria-label="Увеличить">+</button>
-                    </div>
-                    <button type="button" class="btn-primary pd-checkout-btn" id="pdOpenCartBtn">
-                      <i data-lucide="shopping-bag"></i> Оформить
-                    </button>
-                  </div>`
-                : `<button type="button" class="btn-primary pd-add-main-btn" id="pdAddToCartBtn">
-                    <i data-lucide="shopping-bag"></i> Добавить в заказ
+              isCustom
+                ? `${
+                    p.customHint
+                      ? `<div class="pd-custom-hint-box"><i data-lucide="info"></i><span>${escapeHtml(p.customHint)}</span></div>`
+                      : ''
+                  }
+                  <button type="button" class="btn-primary pd-add-main-btn" data-open-custom-product="${escapeHtml(pid)}">
+                    <i data-lucide="sparkles"></i> Заполнить заявку на этот товар
+                  </button>`
+                : `${
+                    inCartQty > 0
+                      ? `<div class="pd-in-cart-row">
+                          <div class="pd-stepper">
+                            <button type="button" class="pd-step-btn" id="pdStepDec" aria-label="Уменьшить">−</button>
+                            <span class="pd-step-qty">${inCartQty} шт.</span>
+                            <button type="button" class="pd-step-btn" id="pdStepInc" aria-label="Увеличить">+</button>
+                          </div>
+                          <button type="button" class="btn-primary pd-checkout-btn" id="pdOpenCartBtn">
+                            <i data-lucide="shopping-bag"></i> Оформить
+                          </button>
+                        </div>`
+                      : `<button type="button" class="btn-primary pd-add-main-btn" id="pdAddToCartBtn">
+                          <i data-lucide="shopping-bag"></i> Добавить в заказ
+                        </button>`
+                  }
+                  <button type="button" class="btn-tg-solid pd-custom-btn" data-open-custom="${escapeHtml(p.title)}">
+                    <i data-lucide="sparkles"></i> Свой дизайн
                   </button>`
             }
-
-            <button type="button" class="btn-tg-solid pd-custom-btn" data-open-custom="${escapeHtml(p.title)}">
-              <i data-lucide="sparkles"></i> Свой дизайн
-            </button>
           </div>
         </div>
       </div>
@@ -1559,22 +1587,26 @@ function renderProductDetailPage(idOrSlug) {
     <!-- МОБИЛЬНАЯ ПАНЕЛЬ ПОКУПКИ ВНИЗУ (ЧИСТАЯ, БЕЗ ЛИШНЕГО ТАББАРА) -->
     <div class="pd-mobile-dock">
       <div class="pd-dock-price">
-        <span>Цена</span>
-        <strong>${escapeHtml(activePriceLabel)}</strong>
+        <span>${isCustom ? 'Стоимость' : 'Цена'}</span>
+        <strong>${escapeHtml(isCustom ? 'По запросу' : activePriceLabel)}</strong>
       </div>
       ${
-        inCartQty > 0
-          ? `<div class="pd-dock-in">
-              <div class="pd-stepper compact">
-                <button type="button" class="pd-step-btn" id="pdMobDec">−</button>
-                <span class="pd-step-qty">${inCartQty}</span>
-                <button type="button" class="pd-step-btn" id="pdMobInc">+</button>
-              </div>
-              <button type="button" class="btn-primary pd-dock-go" id="pdMobCart">Оформить</button>
-            </div>`
-          : `<button type="button" class="btn-primary pd-dock-add" id="pdMobAdd">
-              <i data-lucide="shopping-bag"></i> В заказ
+        isCustom
+          ? `<button type="button" class="btn-primary pd-dock-add" data-open-custom-product="${escapeHtml(pid)}">
+              <i data-lucide="sparkles"></i> Заказать
             </button>`
+          : inCartQty > 0
+            ? `<div class="pd-dock-in">
+                <div class="pd-stepper compact">
+                  <button type="button" class="pd-step-btn" id="pdMobDec">−</button>
+                  <span class="pd-step-qty">${inCartQty}</span>
+                  <button type="button" class="pd-step-btn" id="pdMobInc">+</button>
+                </div>
+                <button type="button" class="btn-primary pd-dock-go" id="pdMobCart">Оформить</button>
+              </div>`
+            : `<button type="button" class="btn-primary pd-dock-add" id="pdMobAdd">
+                <i data-lucide="shopping-bag"></i> В заказ
+              </button>`
       }
     </div>
   `;
@@ -2183,6 +2215,199 @@ function renderCartModal() {
   }
   syncCheckoutSubmitState();
   refreshIcons();
+}
+
+function openCustomProductModal(productId) {
+  const p = state.products.find((x) => String(x._id) === String(productId));
+  if (!p) return;
+
+  let modal = document.getElementById('customProductModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'customProductModal';
+    modal.className = 'modal-backdrop';
+    document.body.appendChild(modal);
+  }
+
+  const photos = getProductPhotos(p);
+  const thumb = photos[0] || '';
+  const fields = Array.isArray(p.customFields) ? p.customFields.filter(Boolean) : [];
+  const hint =
+    String(p.customHint || '').trim() ||
+    'Укажите параметры вашего заказа — мы рассчитаем точную стоимость и свяжемся с вами.';
+
+  modal.innerHTML = `
+    <div class="modal-card custom-prod-modal-card" role="dialog" aria-modal="true">
+      <div class="custom-prod-modal-head">
+        <div class="custom-prod-modal-prod">
+          ${
+            thumb
+              ? isVideoUrl(thumb)
+                ? `<video src="${escapeHtml(thumb)}#t=0.1" muted playsinline preload="metadata" class="custom-prod-modal-thumb"></video>`
+                : `<img src="${escapeHtml(thumb)}" alt="" class="custom-prod-modal-thumb" />`
+              : ''
+          }
+          <div style="min-width:0;">
+            <span class="custom-prod-eyebrow"><i data-lucide="sparkles"></i> Индивидуальный заказ</span>
+            <h3>${escapeHtml(p.title)}</h3>
+          </div>
+        </div>
+        <button type="button" class="icon-action-btn" id="closeCustomProdModalBtn" aria-label="Закрыть">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <p class="custom-prod-hint">${escapeHtml(hint)}</p>
+
+      <form id="customProductOrderForm" class="custom-prod-form">
+        ${
+          fields.length > 0
+            ? fields
+                .map(
+                  (lbl, idx) => `
+                  <div class="cp-field">
+                    <label for="cpDyn_${idx}">${escapeHtml(lbl)} *</label>
+                    <input type="text" id="cpDyn_${idx}" data-cp-label="${escapeHtml(lbl)}" required placeholder="Введите: ${escapeHtml(lbl).toLowerCase()}" />
+                  </div>`
+                )
+                .join('')
+            : `<div class="cp-field">
+                <label for="cpDefaultDetails">Опишите ваш заказ (размер, количество, пожелания) *</label>
+                <textarea id="cpDefaultDetails" rows="3" required placeholder="Например: формат, количество, надпись или желаемый бюджет..."></textarea>
+              </div>`
+        }
+
+        ${
+          fields.length > 0
+            ? `<div class="cp-field">
+                <label for="cpExtraNotes">Дополнительные пожелания (необязательно)</label>
+                <textarea id="cpExtraNotes" rows="2" placeholder="Сроки, цвета, детали оформления..."></textarea>
+              </div>`
+            : ''
+        }
+
+        <div class="cp-divider"></div>
+
+        <div class="cp-grid-2">
+          <div class="cp-field">
+            <label for="cpName">Ваше имя *</label>
+            <input type="text" id="cpName" required placeholder="Например: Азиза" />
+          </div>
+          <div class="cp-field">
+            <label for="cpPhone">Телефон *</label>
+            <input type="tel" id="cpPhone" required placeholder="+998 (90) 123-45-67" />
+          </div>
+        </div>
+
+        <div class="cp-grid-2">
+          <div class="cp-field">
+            <label for="cpTelegram">Telegram (необязательно)</label>
+            <input type="text" id="cpTelegram" placeholder="@username" />
+          </div>
+          <div class="cp-field">
+            <label for="cpCity">Город</label>
+            <input type="text" id="cpCity" value="г. Бухара" placeholder="г. Бухара" />
+          </div>
+        </div>
+
+        <div class="cp-actions">
+          <button type="submit" class="btn-primary cp-submit-btn" id="cpSubmitBtn">
+            <i data-lucide="send"></i> Отправить заявку на расчёт
+          </button>
+        </div>
+      </form>
+    </div>
+  `;
+
+  modal.classList.add('open');
+  refreshIcons();
+
+  const closeModal = () => modal.classList.remove('open');
+  modal.querySelector('#closeCustomProdModalBtn')?.addEventListener('click', closeModal);
+
+  const phoneInp = modal.querySelector('#cpPhone');
+  phoneInp?.addEventListener('input', (e) => {
+    let digits = String(e.target.value || '').replace(/\D/g, '');
+    if (digits.startsWith('998')) digits = digits.slice(3);
+    else if (digits.startsWith('8') && digits.length > 9) digits = digits.slice(1);
+    digits = digits.slice(0, 9);
+    if (!digits) {
+      e.target.value = '';
+      return;
+    }
+    let out = '+998';
+    if (digits.length > 0) out += ` (${digits.slice(0, 2)}`;
+    if (digits.length >= 2) out += `) ${digits.slice(2, 5)}`;
+    if (digits.length >= 5) out += `-${digits.slice(5, 7)}`;
+    if (digits.length >= 7) out += `-${digits.slice(7, 9)}`;
+    e.target.value = out;
+  });
+
+  modal.querySelector('#customProductOrderForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = modal.querySelector('#cpName')?.value.trim() || '';
+    const phone = modal.querySelector('#cpPhone')?.value.trim() || '';
+    const tg = modal.querySelector('#cpTelegram')?.value.trim() || '';
+    const city = modal.querySelector('#cpCity')?.value.trim() || 'г. Бухара';
+    const phoneDigits = phone.replace(/\D/g, '');
+
+    if (!name || phoneDigits.length < 9) {
+      showToast('Укажите имя и корректный номер телефона');
+      return;
+    }
+
+    const detailLines = [];
+    modal.querySelectorAll('[data-cp-label]').forEach((inp) => {
+      const val = String(inp.value || '').trim();
+      if (val) detailLines.push(`${inp.dataset.cpLabel}: ${val}`);
+    });
+    const defNotes = modal.querySelector('#cpDefaultDetails')?.value.trim();
+    if (defNotes) detailLines.push(defNotes);
+    const extraNotes = modal.querySelector('#cpExtraNotes')?.value.trim();
+    if (extraNotes) detailLines.push(`Пожелания: ${extraNotes}`);
+
+    const submitBtn = modal.querySelector('#cpSubmitBtn');
+    if (submitBtn) submitBtn.disabled = true;
+
+    const payload = {
+      customerName: name,
+      phone,
+      telegram: tg,
+      city,
+      deliveryMethod: 'Индивидуальный расчёт',
+      isCustomDesign: true,
+      customDetails: detailLines.join('\n'),
+      items: [
+        {
+          productId: String(p._id),
+          title: p.title,
+          variant: 'Индивидуальный заказ',
+          price: 0,
+          qty: 1
+        }
+      ],
+      totalAmount: 0,
+      channel: 'site'
+    };
+
+    try {
+      const res = await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || 'Не удалось отправить заявку');
+
+      const orderNum = result.order?.orderNumber || 'MP-NEW';
+      closeModal();
+      fireConfetti();
+      showToast(`Заявка ${orderNum} принята! Мы скоро свяжемся с вами`);
+    } catch (err) {
+      showToast(err.message || 'Ошибка отправки заявки');
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
 }
 
 function openCartModal(prefillTopic = '') {
@@ -2818,6 +3043,13 @@ function bindStaticEvents() {
         Number(priceStepDec.dataset.priceVal) || 0,
         -1
       );
+      return;
+    }
+
+    const customProdBtn = e.target.closest('[data-open-custom-product]');
+    if (customProdBtn) {
+      e.stopPropagation();
+      openCustomProductModal(customProdBtn.dataset.openCustomProduct);
       return;
     }
 

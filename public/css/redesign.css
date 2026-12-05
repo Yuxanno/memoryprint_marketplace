@@ -2325,6 +2325,169 @@ body.modal-open {
   }
 }
 
+/* ==================== Индивидуальный заказ товара (без цены) ==================== */
+.product-price.is-custom-price {
+  color: var(--rose-600);
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.pd-custom-hint-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background: #fff4f8;
+  border: 1px dashed #ebb6ca;
+  color: var(--ink-800);
+  border-radius: 14px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  margin-bottom: 4px;
+}
+.pd-custom-hint-box svg {
+  width: 16px;
+  height: 16px;
+  color: var(--rose-500);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.custom-prod-modal-card {
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  background: #ffffff;
+  border-radius: 24px;
+  padding: 20px;
+  border: 1px solid #f2d5e1;
+  box-shadow: 0 24px 60px rgba(45, 10, 25, 0.24);
+}
+
+.custom-prod-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.custom-prod-modal-prod {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.custom-prod-modal-thumb {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid #f0d5e0;
+}
+
+.custom-prod-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--rose-600);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.custom-prod-eyebrow svg {
+  width: 12px;
+  height: 12px;
+}
+
+.custom-prod-modal-prod h3 {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink-950);
+  line-height: 1.25;
+}
+
+.custom-prod-hint {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-600);
+  background: #fff7fa;
+  border: 1px solid #f4dce6;
+  border-radius: 13px;
+  padding: 9px 12px;
+}
+
+.custom-prod-form {
+  display: grid;
+  gap: 11px;
+}
+
+.cp-field {
+  display: grid;
+  gap: 5px;
+}
+
+.cp-field label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-800);
+}
+
+.cp-field input,
+.cp-field textarea {
+  width: 100%;
+  border: 1.5px solid #efd3de;
+  background: #fffafc;
+  border-radius: 13px;
+  padding: 10px 12px;
+  font-family: inherit;
+  font-size: 13.5px;
+  color: var(--ink-950);
+  outline: none;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.cp-field input:focus,
+.cp-field textarea:focus {
+  border-color: var(--rose-500);
+  background: #ffffff;
+}
+
+.cp-divider {
+  height: 1px;
+  border-top: 1px dashed #eed1dd;
+  margin: 2px 0;
+}
+
+.cp-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.cp-submit-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 13px 16px;
+  font-size: 14px;
+}
+
+@media (max-width: 560px) {
+  .cp-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .custom-prod-modal-card {
+    padding: 16px;
+    border-radius: 20px;
+  }
+}
+
 @media (max-width: 640px) {
   .mp-select {
     flex: 1;

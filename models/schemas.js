@@ -45,6 +45,8 @@ const ProductSchema = new mongoose.Schema(
     themeColor: { type: String, default: 'pink' },
     isPdf: { type: Boolean, default: false },
     isCustomOnly: { type: Boolean, default: false },
+    customHint: { type: String, default: '' },
+    customFields: [{ type: String }],
     variants: [VariantSchema],
     order: { type: Number, default: 0 },
     active: { type: Boolean, default: true }
