@@ -1379,8 +1379,9 @@ function openBannerModal(item = null) {
 
     if (isPosterOnly) {
       box.innerHTML = `
-        <div class="live-banner-box" style="position:relative;height:165px;border:none;padding:0;overflow:hidden;background:transparent;">
-          <img src="${esc(draft.image)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block;" />
+        <div class="live-banner-box" style="position:relative;height:165px;border:1px solid rgba(229,72,123,0.18);padding:6px;overflow:hidden;background:#fdf2f6;display:flex;align-items:center;justify-content:center;">
+          <img src="${esc(draft.image)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(16px);opacity:0.65;transform:scale(1.16);" />
+          <img src="${esc(draft.image)}" alt="" style="position:relative;z-index:1;max-width:100%;max-height:100%;width:auto;height:100%;object-fit:contain;display:block;border-radius:10px;box-shadow:0 6px 16px rgba(48,12,27,0.16);" />
           ${
             draft.buttonText
               ? `<span class="btn btn-rose" style="position:absolute;right:10px;bottom:10px;z-index:2;padding:5px 11px;font-size:10.5px;pointer-events:none;">

@@ -432,6 +432,7 @@ function renderBannersSwiper() {
           <div class="swiper-slide">
             <article class="banner-card mode-poster_only">
               <a ${linkAttrs} class="banner-poster-stage">
+                <img class="stage-blur-bg" src="${imgSrc}" alt="" aria-hidden="true" />
                 <img class="poster-pure-img" src="${imgSrc}" alt="${escapeHtml(b.title || 'Баннер')}" loading="lazy" />
               </a>
               <div class="poster-floating-cta">
