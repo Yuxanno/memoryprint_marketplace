@@ -621,14 +621,12 @@ function buildProductCardHtml(p, contextPrefix = 'cat') {
 
         ${
           variants
-            ? `<select class="product-variant-select" id="${selectId}" data-variant-for="${pid}" data-price-target="${priceDomId}">
-                ${variants
-                  .map(
-                    (v, idx) =>
-                      `<option value="${idx}" data-price="${Number(v.price)}" ${idx === chosenVarIdx ? 'selected' : ''}>${escapeHtml(v.label)}</option>`
-                  )
-                  .join('')}
-              </select>`
+            ? `<div class="mp-var-select" id="${selectId}" data-variant-for="${pid}" data-value="${chosenVarIdx}">
+                <button type="button" class="mp-var-trigger" data-var-toggle="${selectId}" aria-expanded="false">
+                  <span class="mp-var-label">${escapeHtml(variants[chosenVarIdx].label)}</span>
+                  <i data-lucide="chevron-down" class="mp-var-chev"></i>
+                </button>
+              </div>`
             : ''
         }
 
@@ -1973,8 +1971,11 @@ function resolveCardVariant(productId, selId = '') {
   let variantLabel = '';
   let unitPrice = Number(product.price) || 0;
   const selectEl = selId ? document.getElementById(selId) : document.querySelector(`[data-variant-for="${productId}"]`);
-  if (selectEl && Array.isArray(product.variants) && product.variants[selectEl.value]) {
-    const chosen = product.variants[selectEl.value];
+  const rawIdx = selectEl
+    ? Number(selectEl.dataset.value ?? selectEl.value ?? 0)
+    : Number(state.selectedVariants[String(productId)] || 0);
+  if (Array.isArray(product.variants) && product.variants[rawIdx]) {
+    const chosen = product.variants[rawIdx];
     variantLabel = chosen.label;
     unitPrice = Number(chosen.price) || unitPrice;
   } else if (Array.isArray(product.variants) && product.variants[0]) {
@@ -2882,6 +2883,107 @@ function bindStaticEvents() {
       e.target.classList.remove('open');
     }
   });
+
+  // Кастомный плавающий список вариантов для карточек товаров (никогда не перекрывается карточками)
+  let floatingVarMenu = document.getElementById('mpFloatingVarMenu');
+  if (!floatingVarMenu) {
+    floatingVarMenu = document.createElement('div');
+    floatingVarMenu.id = 'mpFloatingVarMenu';
+    floatingVarMenu.className = 'mp-var-floating-menu';
+    document.body.appendChild(floatingVarMenu);
+  }
+  let activeVarSelectEl = null;
+
+  const closeFloatingVarMenu = () => {
+    floatingVarMenu.classList.remove('open');
+    floatingVarMenu.innerHTML = '';
+    if (activeVarSelectEl) {
+      activeVarSelectEl.classList.remove('open');
+      activeVarSelectEl.querySelector('.mp-var-trigger')?.setAttribute('aria-expanded', 'false');
+      activeVarSelectEl = null;
+    }
+  };
+
+  const openFloatingVarMenu = (selectWrap) => {
+    const pid = selectWrap.dataset.variantFor;
+    const product = state.products.find((p) => String(p._id) === String(pid));
+    if (!product || !Array.isArray(product.variants) || !product.variants.length) return;
+
+    if (activeVarSelectEl === selectWrap && floatingVarMenu.classList.contains('open')) {
+      closeFloatingVarMenu();
+      return;
+    }
+    closeFloatingVarMenu();
+
+    activeVarSelectEl = selectWrap;
+    selectWrap.classList.add('open');
+    const trigger = selectWrap.querySelector('.mp-var-trigger');
+    trigger?.setAttribute('aria-expanded', 'true');
+
+    const chosenIdx = Number(selectWrap.dataset.value || 0);
+    floatingVarMenu.innerHTML = product.variants
+      .map(
+        (v, idx) => `
+          <button type="button" class="mp-var-opt ${idx === chosenIdx ? 'active' : ''}" data-pick-var-pid="${escapeHtml(pid)}" data-pick-var-idx="${idx}">
+            <span class="mp-var-opt-name">${escapeHtml(v.label)}</span>
+            <span class="mp-var-opt-price">${escapeHtml(formatPrice(v.price))}</span>
+          </button>`
+      )
+      .join('');
+
+    floatingVarMenu.classList.add('open');
+
+    const rect = (trigger || selectWrap).getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const menuWidth = Math.min(Math.max(rect.width, 230), vw - 16);
+    floatingVarMenu.style.width = `${menuWidth}px`;
+
+    let left = rect.left;
+    if (left + menuWidth > vw - 8) left = Math.max(8, vw - menuWidth - 8);
+    floatingVarMenu.style.left = `${left}px`;
+
+    const menuHeight = Math.min(floatingVarMenu.scrollHeight || 220, 270);
+    const spaceBelow = vh - rect.bottom - 10;
+    const top = spaceBelow >= Math.min(menuHeight, 150) ? rect.bottom + 6 : Math.max(8, rect.top - menuHeight - 6);
+    floatingVarMenu.style.top = `${top}px`;
+  };
+
+  document.addEventListener('click', (e) => {
+    const optBtn = e.target.closest('[data-pick-var-idx]');
+    if (optBtn) {
+      e.stopPropagation();
+      const pid = optBtn.dataset.pickVarPid;
+      const idx = Number(optBtn.dataset.pickVarIdx) || 0;
+      state.selectedVariants[pid] = idx;
+      closeFloatingVarMenu();
+      renderHomeFeatured();
+      renderProducts();
+      renderPdfPage();
+      refreshIcons();
+      return;
+    }
+
+    const toggleBtn = e.target.closest('[data-var-toggle]');
+    if (toggleBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const wrap = toggleBtn.closest('.mp-var-select');
+      if (wrap) openFloatingVarMenu(wrap);
+      return;
+    }
+
+    if (activeVarSelectEl && !e.target.closest('#mpFloatingVarMenu')) {
+      closeFloatingVarMenu();
+    }
+  });
+
+  window.addEventListener('scroll', () => {
+    if (activeVarSelectEl) closeFloatingVarMenu();
+  }, { passive: true });
+  window.addEventListener('resize', () => {
+    if (activeVarSelectEl) closeFloatingVarMenu();
+  }, { passive: true });
 
   document.addEventListener('change', (e) => {
     const sel = e.target.closest('[data-variant-for]');
