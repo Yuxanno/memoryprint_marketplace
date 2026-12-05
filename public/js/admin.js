@@ -377,28 +377,10 @@ function logoutAdmin() {
   adminState.editorDirty = false;
   try {
     localStorage.removeItem('mp_admin_token');
+    localStorage.removeItem('mp_user_token');
     sessionStorage.removeItem('mp_admin_token');
   } catch {}
-  document.getElementById('editorModal')?.classList.remove('open');
-  document.getElementById('confirmDeleteModal')?.classList.remove('open');
-  syncAdminModalScrollLock();
-  document.getElementById('adminApp').style.display = 'none';
-  syncMobileBarsVisibility(false);
-  const loginForm = document.getElementById('adminLoginForm');
-  if (loginForm) loginForm.reset();
-  const loginInp = document.getElementById('loginInput');
-  const pwdInp = document.getElementById('passwordInput');
-  if (loginInp) loginInp.value = '';
-  if (pwdInp) {
-    pwdInp.value = '';
-    pwdInp.type = 'password';
-  }
-  document.getElementById('loginError')?.classList.remove('show');
-  document.getElementById('loginScreen').style.display = 'flex';
-  if (window.location.pathname !== '/admin/login') {
-    window.history.replaceState({}, '', '/admin/login');
-  }
-  refreshAdminIcons();
+  window.location.replace('/auth');
 }
 
 function switchAdminTab(tabName, updateUrl = true) {
@@ -422,7 +404,6 @@ async function loadAdminData() {
   try {
     const data = await apiFetch('/api/admin/bootstrap');
     adminState.data = data;
-    document.getElementById('loginScreen').style.display = 'none';
     document.getElementById('adminApp').style.display = 'grid';
     syncMobileBarsVisibility(true);
     const initialTab = getAdminTabFromPath();
@@ -2694,40 +2675,6 @@ function closeDeleteConfirmation() {
 
 document.addEventListener('DOMContentLoaded', () => {
   refreshAdminIcons();
-
-  document.getElementById('togglePwdBtn')?.addEventListener('click', () => {
-    const inp = document.getElementById('passwordInput');
-    const btn = document.getElementById('togglePwdBtn');
-    if (!inp || !btn) return;
-    const isHidden = inp.type === 'password';
-    inp.type = isHidden ? 'text' : 'password';
-    btn.innerHTML = `<i data-lucide="${isHidden ? 'eye-off' : 'eye'}"></i>`;
-    refreshAdminIcons();
-  });
-
-  document.getElementById('adminLoginForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const errBox = document.getElementById('loginError');
-    const errTxt = document.getElementById('loginErrorText');
-    errBox.classList.remove('show');
-    try {
-      const res = await apiFetch('/api/admin/login', {
-        method: 'POST',
-        body: JSON.stringify({
-          login: document.getElementById('loginInput').value.trim(),
-          password: document.getElementById('passwordInput').value
-        })
-      });
-      adminState.token = res.token;
-      sessionStorage.setItem('mp_admin_token', res.token);
-      document.getElementById('loginInput').value = '';
-      document.getElementById('passwordInput').value = '';
-      await loadAdminData();
-    } catch (err) {
-      if (errTxt) errTxt.textContent = err.message;
-      errBox.classList.add('show');
-    }
-  });
 
   document.addEventListener('click', (e) => {
     const tabBtn = e.target.closest('[data-tab]');

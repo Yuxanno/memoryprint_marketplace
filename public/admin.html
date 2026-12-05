@@ -16,68 +16,7 @@
 </head>
 
 <body>
-  <!-- ЭКРАН ВХОДА (ТОЛЬКО ДЛЯ ПЕРСОНАЛА) -->
-  <div class="login-screen" id="loginScreen">
-  <script>try{if(sessionStorage.getItem('mp_admin_token'))document.getElementById('loginScreen').style.display='none';}catch(e){}</script>
-    <div class="login-ambient" aria-hidden="true"></div>
-    <div class="login-card">
-      <div class="login-top-badge">
-        <i data-lucide="shield-check"></i>
-        <span>Закрытая зона · Только для персонала</span>
-      </div>
-
-      <div class="login-brand-row">
-        <div class="logo-round login-logo-ring">
-          <img src="/photo_2026-11-28_20-19-20.jpg" alt="Memory Print" />
-        </div>
-        <div>
-          <strong class="login-brand-name">Memory Print</strong>
-          <span class="login-brand-sub">Служебная панель управления</span>
-        </div>
-      </div>
-
-      <div class="login-staff-notice">
-        <i data-lucide="lock"></i>
-        <span>Вход разрешён только сотрудникам и администраторам Memory Print. Пожалуйста, авторизуйтесь.</span>
-      </div>
-
-      <form id="adminLoginForm" class="login-form" autocomplete="off">
-        <div class="field">
-          <label for="loginInput">Логин</label>
-          <div class="login-input-wrap">
-            <span class="login-input-ico"><i data-lucide="user"></i></span>
-            <input type="text" id="loginInput" name="staff_login" autocomplete="off" autocapitalize="none"
-              spellcheck="false" placeholder="Введите логин" required />
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="passwordInput">Пароль</label>
-          <div class="login-input-wrap pwd-wrap">
-            <span class="login-input-ico"><i data-lucide="key-round"></i></span>
-            <input type="password" id="passwordInput" name="staff_password" autocomplete="new-password"
-              placeholder="Введите пароль" required />
-            <button type="button" class="pwd-eye-btn" id="togglePwdBtn" aria-label="Показать пароль">
-              <i data-lucide="eye"></i>
-            </button>
-          </div>
-        </div>
-
-        <div class="login-error-box" id="loginError">
-          <i data-lucide="alert-circle"></i>
-          <span id="loginErrorText">Неверный логин или пароль</span>
-        </div>
-
-        <button type="submit" class="btn btn-rose login-submit-btn">
-          <i data-lucide="log-in"></i> Войти в панель
-        </button>
-
-        <a href="/" class="login-back-link">
-          <i data-lucide="arrow-left"></i> Вернуться на главную страницу
-        </a>
-      </form>
-    </div>
-  </div>
+  <script>try{if(!sessionStorage.getItem('mp_admin_token'))window.location.replace('/auth');}catch(e){window.location.replace('/auth');}</script>
 
   <!-- МОБИЛЬНАЯ ВЕРХНЯЯ ШАПКА АДМИНКИ -->
   <header class="mobile-admin-header" id="mobileAdminHeader" style="display: none;">
@@ -517,7 +456,7 @@
   </div>
 
   <script src="/vendor/lucide/lucide.min.js"></script>
-  <script src="/js/admin.js?v=23"></script>
+  <script src="/js/admin.js?v=24"></script>
 </body>
 
 </html>

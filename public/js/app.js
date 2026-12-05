@@ -3632,7 +3632,9 @@ function bindAuthEvents() {
 
       const pendingAction = state.postAuthAction;
       const returnRoute =
-        state.postAuthReturnRoute && state.postAuthReturnRoute !== '/auth' ? state.postAuthReturnRoute : '/';
+        pendingAction && state.postAuthReturnRoute && state.postAuthReturnRoute !== '/auth'
+          ? state.postAuthReturnRoute
+          : '/account';
       state.postAuthAction = null;
       state.postAuthReturnRoute = '/';
 
@@ -3685,7 +3687,9 @@ function bindAuthEvents() {
 
       const pendingAction = state.postAuthAction;
       const returnRoute =
-        state.postAuthReturnRoute && state.postAuthReturnRoute !== '/auth' ? state.postAuthReturnRoute : '/';
+        pendingAction && state.postAuthReturnRoute && state.postAuthReturnRoute !== '/auth'
+          ? state.postAuthReturnRoute
+          : '/account';
       state.postAuthAction = null;
       state.postAuthReturnRoute = '/';
 
@@ -3788,53 +3792,82 @@ function renderAccountPage(isLoadingOrders = false) {
                 <article class="acc-order-card">
                   <div class="acc-order-top">
                     <div class="acc-order-id-wrap">
-                      <span class="acc-order-num">${escapeHtml(ord.orderNumber)}</span>
-                      <span class="acc-order-date">${escapeHtml(dateStr)}</span>
+                      <span class="acc-order-num">Заказ #${escapeHtml(ord.orderNumber)}</span>
+                      <span class="acc-order-date">${escapeHtml(dateStr)}${ord.city ? ` · ${escapeHtml(ord.city)}` : ''}</span>
                     </div>
-                    <span class="acc-status-badge ${st.cls}">${st.label}</span>
+                    <span class="acc-status-badge ${st.cls}">
+                      <span class="acc-status-dot"></span>
+                      ${st.label}
+                    </span>
                   </div>
 
                   ${
                     items.length
                       ? `<div class="acc-order-items">
                           ${items
-                            .map(
-                              (it) => `
+                            .map((it) => {
+                              const matchedProd = (state.products || []).find(
+                                (p) => String(p._id) === String(it.productId) || p.title === it.title
+                              );
+                              const thumb = matchedProd ? getProductPhotos(matchedProd)[0] || '' : '';
+                              const lineTotal = Number(it.price) * (Number(it.qty) || 1);
+                              return `
                               <div class="acc-order-item-row">
-                                <span>${escapeHtml(it.title)}${it.variant ? ` · ${escapeHtml(it.variant)}` : ''} × ${Number(it.qty) || 1}</span>
-                                <strong>${Number(it.price) > 0 ? escapeHtml(formatPrice(Number(it.price) * (Number(it.qty) || 1))) : 'По запросу'}</strong>
-                              </div>`
-                            )
+                                ${
+                                  thumb && !isVideoUrl(thumb)
+                                    ? `<img src="${escapeHtml(thumb)}" alt="" class="acc-order-thumb" loading="lazy" />`
+                                    : `<div class="acc-order-thumb acc-order-thumb-ico"><i data-lucide="package"></i></div>`
+                                }
+                                <div class="acc-order-item-info">
+                                  <strong class="acc-order-item-title">${escapeHtml(it.title)}</strong>
+                                  <span class="acc-order-item-meta">${
+                                    it.variant ? `${escapeHtml(it.variant)} · ` : ''
+                                  }${Number(it.qty) || 1} шт.</span>
+                                </div>
+                                <strong class="acc-order-item-price">${
+                                  lineTotal > 0 ? escapeHtml(formatPrice(lineTotal)) : 'По запросу'
+                                }</strong>
+                              </div>`;
+                            })
                             .join('')}
                         </div>`
                       : ''
                   }
 
-                  ${ord.customDetails ? `<div class="acc-order-notes">${escapeHtml(ord.customDetails)}</div>` : ''}
+                  ${
+                    ord.customDetails
+                      ? `<div class="acc-order-notes">
+                          <i data-lucide="message-square"></i>
+                          <span>${escapeHtml(ord.customDetails)}</span>
+                        </div>`
+                      : ''
+                  }
 
-                  <div class="acc-order-bottom">
-                    <div class="acc-order-total">
+                  <div class="acc-order-total-row">
+                    <span class="acc-order-total-lbl">Итого</span>
+                    <strong class="acc-order-total">
                       ${Number(ord.totalAmount) > 0 ? escapeHtml(formatPrice(ord.totalAmount)) : 'Индивидуальный расчёт'}
-                    </div>
-                    <div class="acc-order-actions">
-                      ${
-                        canCancel
-                          ? `<button type="button" class="acc-btn-cancel" data-acc-cancel="${escapeHtml(ord._id)}">
-                              <i data-lucide="x"></i> Отменить
-                            </button>`
-                          : ''
-                      }
-                      ${
-                        canRepeat
-                          ? `<button type="button" class="acc-btn-soft" data-acc-repeat="${escapeHtml(ord._id)}">
-                              <i data-lucide="rotate-ccw"></i> Повторить
-                            </button>`
-                          : ''
-                      }
-                      <a href="${escapeHtml(tgOrderUrl)}" target="_blank" rel="noopener" class="acc-btn-soft">
-                        <i data-lucide="send"></i> Telegram
-                      </a>
-                    </div>
+                    </strong>
+                  </div>
+
+                  <div class="acc-order-actions">
+                    ${
+                      canRepeat
+                        ? `<button type="button" class="acc-btn-soft" data-acc-repeat="${escapeHtml(ord._id)}">
+                            <i data-lucide="rotate-ccw"></i> Повторить
+                          </button>`
+                        : ''
+                    }
+                    <a href="${escapeHtml(tgOrderUrl)}" target="_blank" rel="noopener" class="acc-btn-soft acc-btn-tg">
+                      <i data-lucide="send"></i> Telegram
+                    </a>
+                    ${
+                      canCancel
+                        ? `<button type="button" class="acc-btn-cancel" data-acc-cancel="${escapeHtml(ord._id)}">
+                            <i data-lucide="x"></i> Отменить
+                          </button>`
+                        : ''
+                    }
                   </div>
                 </article>`;
             })
