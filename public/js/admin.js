@@ -140,6 +140,17 @@ function esc(str) {
     .replace(/"/g, '&quot;');
 }
 
+function isVideoUrl(url) {
+  return /\.(mp4|webm|mov|m4v|ogv|ogg)(\?|#|$)/i.test(String(url || ''));
+}
+
+function formatFileSizeShort(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} Б`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} КБ`;
+  return `${(n / (1024 * 1024)).toFixed(1)} МБ`;
+}
+
 function fmtSum(n) {
   return `${Number(n || 0).toLocaleString('ru-RU')} сум`;
 }
@@ -222,29 +233,55 @@ async function uploadPhotoFile(fileInput, onUploaded) {
     const res = await apiFetch('/api/admin/upload', { method: 'POST', body: fd });
     if (res.url) {
       onUploaded(res.url);
-      showAdminToast('Фотография загружена');
+      const item = Array.isArray(res.items) ? res.items[0] : null;
+      if (item && item.originalSize > item.savedSize) {
+        showAdminToast(`Сжато: ${formatFileSizeShort(item.originalSize)} → ${formatFileSizeShort(item.savedSize)}`);
+      } else {
+        showAdminToast(isVideoUrl(res.url) ? 'Видео загружено' : 'Фотография загружена');
+      }
     }
   } catch (err) {
     showAdminToast(err.message);
   }
 }
 
-async function uploadMultiplePhotoFiles(fileInput, onUploadedUrls) {
+async function uploadMultiplePhotoFiles(fileInput, onUploadedUrls, triggerBtn = null) {
   const files = Array.from(fileInput.files || []);
   if (!files.length) return;
   const fd = new FormData();
   files.forEach((f) => fd.append('photos', f));
+  const hasVideo = files.some((f) => /^video\//i.test(f.type || '') || /\.(mp4|webm|mov|m4v|mkv|3gp)$/i.test(f.name || ''));
+  const prevBtnHtml = triggerBtn ? triggerBtn.innerHTML : '';
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.classList.add('is-uploading');
+    triggerBtn.innerHTML = `<i data-lucide="loader-2"></i> <span>${hasVideo ? 'Загрузка и сжатие видео...' : 'Загрузка и сжатие...'}</span>`;
+    refreshAdminIcons();
+  }
   try {
     const res = await apiFetch('/api/admin/upload', { method: 'POST', body: fd });
     const urls = Array.isArray(res.urls) && res.urls.length ? res.urls : res.url ? [res.url] : [];
     if (urls.length) {
       onUploadedUrls(urls);
-      showAdminToast(`Загружено фото: ${urls.length}`);
+      const items = Array.isArray(res.items) ? res.items : [];
+      const totalOrig = items.reduce((s, it) => s + (Number(it.originalSize) || 0), 0);
+      const totalSaved = items.reduce((s, it) => s + (Number(it.savedSize) || 0), 0);
+      if (totalOrig > 0 && totalSaved > 0 && totalSaved < totalOrig) {
+        showAdminToast(`Загружено (${urls.length}): ${formatFileSizeShort(totalOrig)} → ${formatFileSizeShort(totalSaved)}`);
+      } else {
+        showAdminToast(`Загружено файлов: ${urls.length}`);
+      }
     }
   } catch (err) {
     showAdminToast(err.message);
   } finally {
     fileInput.value = '';
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.classList.remove('is-uploading');
+      triggerBtn.innerHTML = prevBtnHtml;
+      refreshAdminIcons();
+    }
   }
 }
 
@@ -487,7 +524,10 @@ function renderProductsTable() {
 
             ${
               hasPhoto
-                ? `<img src="${esc(mainPhoto)}" alt="${esc(p.title)}" loading="lazy" />`
+                ? isVideoUrl(mainPhoto)
+                  ? `<video src="${esc(mainPhoto)}#t=0.1" muted playsinline preload="metadata"></video>
+                     <span class="media-video-pill"><i data-lucide="play"></i> Видео</span>`
+                  : `<img src="${esc(mainPhoto)}" alt="${esc(p.title)}" loading="lazy" />`
                 : `
                   <div class="live-prod-icon">
                     <i data-lucide="${esc(p.icon || 'camera')}"></i>
@@ -608,10 +648,10 @@ function openProductModal(item = null) {
           </div>
         </div>
 
-        <!-- НЕСКОЛЬКО ФОТО ТОВАРА (шапка карточки всегда с фото) -->
+        <!-- НЕСКОЛЬКО ФОТО И ВИДЕО ТОВАРА -->
         <div class="field">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <label>Фотографии товара (можно добавить несколько)</label>
+            <label>Фото и видео товара (можно добавить несколько)</label>
             <span id="pPhotosCountBadge" style="font-size:11px;font-weight:800;color:var(--rose-600);"></span>
           </div>
 
@@ -619,10 +659,10 @@ function openProductModal(item = null) {
             <div class="multi-photos-grid" id="pPhotosThumbsGrid"></div>
             <button type="button" class="photo-add-tile-btn" id="pAddPhotosBtn">
               <i data-lucide="image-plus"></i>
-              <span>+ Добавить фото (можно сразу несколько)</span>
+              <span>+ Добавить фото или видео (сжатие автоматически)</span>
             </button>
           </div>
-          <input type="file" id="pFileInput" accept="image/*" multiple style="display:none;" />
+          <input type="file" id="pFileInput" accept="image/*,video/*" multiple style="display:none;" />
         </div>
 
         <div class="field">
@@ -679,7 +719,12 @@ function openProductModal(item = null) {
     const gridEl = document.getElementById('pPhotosThumbsGrid');
     const countEl = document.getElementById('pPhotosCountBadge');
     if (countEl) {
-      countEl.textContent = draft.images.length > 0 ? `${draft.images.length} фото` : 'Пока без фото';
+      const videoCount = draft.images.filter(isVideoUrl).length;
+      const photoCount = draft.images.length - videoCount;
+      const parts = [];
+      if (photoCount > 0) parts.push(`${photoCount} фото`);
+      if (videoCount > 0) parts.push(`${videoCount} видео`);
+      countEl.textContent = parts.length ? parts.join(' · ') : 'Пока без медиа';
     }
     if (!gridEl) return;
 
@@ -698,13 +743,18 @@ function openProductModal(item = null) {
       .map(
         (url, idx) => `
         <div class="photo-thumb-item ${idx === draft.previewPhotoIdx ? 'is-active' : ''}" data-photo-select="${idx}">
-          <img src="${esc(url)}" alt="Фото ${idx + 1}" />
+          ${
+            isVideoUrl(url)
+              ? `<video src="${esc(url)}#t=0.1" muted playsinline preload="metadata"></video>
+                 <span class="thumb-video-badge"><i data-lucide="play"></i></span>`
+              : `<img src="${esc(url)}" alt="Фото ${idx + 1}" />`
+          }
           ${
             idx === 0
               ? `<span class="photo-main-tag">Главное</span>`
               : `<button type="button" class="photo-make-main-btn" data-photo-main="${idx}" title="Сделать главным">В начало</button>`
           }
-          <button type="button" class="photo-remove-btn" data-photo-del="${idx}" title="Удалить фото">
+          <button type="button" class="photo-remove-btn" data-photo-del="${idx}" title="Удалить файл">
             <i data-lucide="x"></i>
           </button>
         </div>
@@ -755,7 +805,10 @@ function openProductModal(item = null) {
           }
           ${
             hasPhoto
-              ? `<img src="${esc(activePhoto)}" alt="" />`
+              ? isVideoUrl(activePhoto)
+                ? `<video src="${esc(activePhoto)}" muted loop autoplay playsinline preload="metadata"></video>
+                   <span class="media-video-pill"><i data-lucide="play"></i> Видео</span>`
+                : `<img src="${esc(activePhoto)}" alt="" />`
               : `<div class="live-prod-icon"><i data-lucide="image-plus"></i></div>
                  <span style="background:rgba(255,255,255,0.92);padding:3px 10px;border-radius:999px;font-size:10px;font-weight:800;color:var(--ink-700);">${esc(catName)}</span>`
           }
@@ -846,15 +899,20 @@ function openProductModal(item = null) {
   });
 
   const fileInp = document.getElementById('pFileInput');
-  document.getElementById('pAddPhotosBtn')?.addEventListener('click', () => fileInp?.click());
+  const addPhotosBtn = document.getElementById('pAddPhotosBtn');
+  addPhotosBtn?.addEventListener('click', () => fileInp?.click());
 
   fileInp?.addEventListener('change', () => {
-    uploadMultiplePhotoFiles(fileInp, (urls) => {
-      draft.images.push(...urls);
-      draft.previewPhotoIdx = draft.images.length - urls.length;
-      renderPhotosGrid();
-      renderLiveProductPreview();
-    });
+    uploadMultiplePhotoFiles(
+      fileInp,
+      (urls) => {
+        draft.images.push(...urls);
+        draft.previewPhotoIdx = draft.images.length - urls.length;
+        renderPhotosGrid();
+        renderLiveProductPreview();
+      },
+      addPhotosBtn
+    );
   });
 
   document.getElementById('pPhotosThumbsGrid')?.addEventListener('click', (e) => {
@@ -1990,7 +2048,15 @@ function renderOrdersTable() {
           </div>
 
           <div class="ord-col-sum">
-            <strong class="ord-sum ${isCustom ? 'is-custom' : ''}">${fmtSum(o.totalAmount)}</strong>
+            ${
+              Number(o.totalAmount) > 0
+                ? `<strong class="ord-sum ${isCustom ? 'is-custom' : ''}">${fmtSum(o.totalAmount)}</strong>`
+                : `<span class="ord-sum-unset">Не указана</span>`
+            }
+            <button type="button" class="ord-price-edit-btn" data-edit-order-price="${esc(o._id)}" title="Указать или изменить цену заказа">
+              <i data-lucide="pencil"></i>
+              <span>${Number(o.totalAmount) > 0 ? 'Изм.' : 'Указать'}</span>
+            </button>
           </div>
 
           <div class="ord-col-actions">
@@ -2045,6 +2111,75 @@ function renderOrdersTable() {
   }
 
   refreshAdminIcons();
+}
+
+function openOrderPriceModal(order) {
+  if (!order) return;
+  const curAmt = Number(order.totalAmount) || 0;
+  const html = `
+    <form id="orderPriceEditForm" style="display:grid;gap:14px;">
+      <div class="field">
+        <label>Заказ ${esc(order.orderNumber)} · ${esc(order.customerName)}</label>
+        <div class="price-input-with-suffix">
+          <input
+            type="number"
+            id="orderPriceInput"
+            min="0"
+            step="1000"
+            value="${curAmt > 0 ? curAmt : ''}"
+            placeholder="Например: 150000"
+            autofocus
+          />
+          <span class="input-unit-suffix">сум</span>
+        </div>
+        <small style="color:var(--ink-500);margin-top:4px;display:block;">
+          Оставьте пустым или введите 0, чтобы отображалось «Не указана».
+        </small>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="quick-pick-chip" data-quick-ord-price="0">Сбросить (не указана)</button>
+        <button type="button" class="quick-pick-chip" data-quick-ord-price="50000">50 000</button>
+        <button type="button" class="quick-pick-chip" data-quick-ord-price="100000">100 000</button>
+        <button type="button" class="quick-pick-chip" data-quick-ord-price="150000">150 000</button>
+        <button type="button" class="quick-pick-chip" data-quick-ord-price="250000">250 000</button>
+      </div>
+      <button type="submit" class="btn btn-rose" style="padding:12px;">
+        <i data-lucide="check-circle-2"></i> Сохранить цену
+      </button>
+    </form>
+  `;
+  showEditorModal(`Цена заказа ${order.orderNumber}`, html);
+
+  const form = document.getElementById('orderPriceEditForm');
+  const inp = document.getElementById('orderPriceInput');
+  form?.querySelectorAll('[data-quick-ord-price]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const v = Number(btn.dataset.quickOrdPrice) || 0;
+      if (inp) inp.value = v > 0 ? String(v) : '';
+    });
+  });
+
+  form?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const nextAmt = Math.max(0, Math.round(Number(inp?.value || 0) || 0));
+    try {
+      const res = await apiFetch(`/api/admin/orders/${order._id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ totalAmount: nextAmt })
+      });
+      const localOrd = (adminState.data.orders || []).find((o) => String(o._id) === String(order._id));
+      if (localOrd && res.order) {
+        localOrd.totalAmount = res.order.totalAmount;
+        localOrd.items = res.order.items;
+      }
+      closeEditorModal(true);
+      renderOrdersTable();
+      if (typeof renderOverviewStats === 'function') renderOverviewStats();
+      showAdminToast(nextAmt > 0 ? `Цена сохранена: ${fmtSum(nextAmt)}` : 'Цена сброшена («Не указана»)');
+    } catch (err) {
+      showAdminToast(err.message);
+    }
+  });
 }
 
 // ==================== 6. HOMEPAGE SLOGANS & HERO STUDIO WITH LIVE PREVIEW ====================
@@ -2674,6 +2809,14 @@ document.addEventListener('DOMContentLoaded', () => {
         el.classList.remove('open');
         el.querySelector('[data-order-status-btn]')?.setAttribute('aria-expanded', 'false');
       });
+    }
+
+    const editPriceBtn = e.target.closest('[data-edit-order-price]');
+    if (editPriceBtn) {
+      const oid = editPriceBtn.dataset.editOrderPrice;
+      const ord = (adminState.data.orders || []).find((o) => String(o._id) === oid);
+      if (ord) openOrderPriceModal(ord);
+      return;
     }
 
     const completeOrdBtn = e.target.closest('[data-complete-order]');

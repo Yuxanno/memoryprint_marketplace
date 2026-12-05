@@ -1734,8 +1734,27 @@ textarea {
 .product-visual.theme-rose { background: radial-gradient(circle at top right, #fff3f7, #ffdbe8 65%, #ffc7db); border: 1.5px dashed #f39ebc; }
 
 .product-visual.has-photo { padding: 0; border-style: solid; }
-.product-visual.has-photo img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.35s ease; }
-.product-card:hover .product-visual.has-photo img { transform: scale(1.05); }
+.product-visual.has-photo img,
+.product-visual.has-photo video { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.35s ease; }
+.product-card:hover .product-visual.has-photo img,
+.product-card:hover .product-visual.has-photo video { transform: scale(1.05); }
+.product-video-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 2;
+  background: rgba(34, 10, 21, 0.78);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  pointer-events: none;
+}
+.product-video-badge svg { width: 10px; height: 10px; fill: currentColor; }
 
 .product-badge {
   position: absolute;

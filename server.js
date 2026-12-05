@@ -16,6 +16,7 @@ const multer = require('multer');
 const store = require('./models/db');
 const { Product } = require('./models/schemas');
 const telegramBot = require('./services/telegramBot');
+const mediaService = require('./services/mediaService');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -29,28 +30,34 @@ const ADMIN_LOGIN = process.env.ADMIN_LOGIN || 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'memoryprint2026';
 const ADMIN_SECRET = process.env.ADMIN_SECRET || 'memory_print_super_secret_token_key_2026';
 
-// Ensure uploads directory exists
-const UPLOADS_DIR = path.join(__dirname, 'public', 'uploads');
-if (!fs.existsSync(UPLOADS_DIR)) {
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-}
+// Ensure uploads & temp directories exist
+const UPLOADS_DIR = mediaService.UPLOADS_DIR;
+mediaService.ensureDirs();
 
-// Configure Multer 2.x for photo uploads (products, banners, discounts, vacancies)
+// Configure Multer 2.x for photo & video uploads (raw files go to .tmp, then compressed before saving)
 const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
+  destination: (_req, _file, cb) => {
+    mediaService.ensureDirs();
+    cb(null, mediaService.UPLOAD_TMP_DIR);
+  },
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '.jpg').toLowerCase() || '.jpg';
-    const safeExt = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.svg'].includes(ext) ? ext : '.jpg';
-    cb(null, `mp_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${safeExt}`);
+    const ext = path.extname(file.originalname || '').toLowerCase() || '.bin';
+    const safeExt = ext.replace(/[^a-z0-9.]/gi, '') || '.bin';
+    cb(null, `raw_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${safeExt}`);
   }
 });
 
 const upload = multer({
   storage,
-  limits: { fileSize: 15 * 1024 * 1024 },
+  limits: { fileSize: 100 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    const ok = /^image\/(jpeg|png|webp|gif|svg\+xml)$/i.test(file.mimetype || '');
-    cb(ok ? null : new Error('Разрешена загрузка только изображений (JPG, PNG, WebP, GIF, SVG)'), ok);
+    const ok = mediaService.isAllowedMediaFile(file);
+    cb(
+      ok
+        ? null
+        : new Error('Разрешена загрузка только фото (JPG, PNG, WebP, GIF, SVG) и видео (MP4, MOV, WebM)'),
+      ok
+    );
   }
 });
 
@@ -227,7 +234,7 @@ app.get('/api/admin/bootstrap', requireAdmin, async (_req, res) => {
     if (fs.existsSync(UPLOADS_DIR)) {
       uploadedImages = fs
         .readdirSync(UPLOADS_DIR)
-        .filter((f) => /\.(jpe?g|png|webp|gif|svg)$/i.test(f))
+        .filter((f) => /\.(jpe?g|png|webp|gif|svg|mp4|webm|mov|m4v)$/i.test(f))
         .map((f) => `/uploads/${f}`);
     }
     res.json({ ...data, uploadedImages });
@@ -237,13 +244,45 @@ app.get('/api/admin/bootstrap', requireAdmin, async (_req, res) => {
   }
 });
 
-app.post('/api/admin/upload', requireAdmin, upload.any(), (req, res) => {
-  const files = Array.isArray(req.files) ? req.files : req.file ? [req.file] : [];
-  if (!files.length) {
-    return res.status(400).json({ error: 'Файл изображения не выбран' });
-  }
-  const urls = files.map((f) => `/uploads/${f.filename}`);
-  res.json({ ok: true, url: urls[0], urls, filename: files[0].filename });
+app.post('/api/admin/upload', requireAdmin, (req, res) => {
+  upload.any()(req, res, async (uploadErr) => {
+    if (uploadErr) {
+      if (uploadErr.code === 'LIMIT_FILE_SIZE') {
+        return res.status(400).json({ error: 'Файл слишком большой (максимум 100 МБ)' });
+      }
+      return res.status(400).json({ error: uploadErr.message || 'Ошибка загрузки файла' });
+    }
+
+    const files = Array.isArray(req.files) ? req.files : req.file ? [req.file] : [];
+    if (!files.length) {
+      return res.status(400).json({ error: 'Файл не выбран' });
+    }
+
+    try {
+      const items = [];
+      for (const file of files) {
+        const processed = await mediaService.processUploadedFile(file);
+        items.push(processed);
+      }
+      const urls = items.map((it) => it.url);
+      return res.json({
+        ok: true,
+        url: urls[0],
+        urls,
+        filename: items[0].filename,
+        items
+      });
+    } catch (err) {
+      console.error('POST /api/admin/upload compression error:', err);
+      // Cleanup any remaining temp files
+      for (const f of files) {
+        try {
+          if (f?.path && fs.existsSync(f.path)) fs.unlinkSync(f.path);
+        } catch {}
+      }
+      return res.status(500).json({ error: err.message || 'Ошибка сжатия и сохранения файла' });
+    }
+  });
 });
 
 // Products CRUD
@@ -361,7 +400,8 @@ app.delete('/api/admin/prices/:id', requireAdmin, async (req, res) => {
 // Orders CRUD
 app.patch('/api/admin/orders/:id', requireAdmin, async (req, res) => {
   try {
-    const order = await store.updateOrderStatus(req.params.id, req.body.status);
+    const order = await store.updateOrder(req.params.id, req.body || {});
+    if (!order) return res.status(404).json({ error: 'Заказ не найден' });
     res.json({ ok: true, order });
   } catch (err) {
     res.status(400).json({ error: err.message });

@@ -314,11 +314,17 @@ function buildOrderMessage(order, productMap) {
           : `<b>${titleSafe}</b>`;
       const variant = it.variant ? ` <i>(${escapeHtml(it.variant)})</i>` : '';
       const qty = Number(it.qty) || 1;
-      const sum = (Number(it.price) || 0) * qty;
-      lines.push(`  ${idx + 1}. ${titleHtml}${variant}\n      ${qty} шт. × ${fmtSum(it.price)} = <b>${fmtSum(sum)}</b>`);
+      const unitPrice = Number(it.price) || 0;
+      const priceLine =
+        unitPrice > 0
+          ? `${qty} шт. × ${fmtSum(unitPrice)} = <b>${fmtSum(unitPrice * qty)}</b>`
+          : `${qty} шт. · <i>цена не указана</i>`;
+      lines.push(`  ${idx + 1}. ${titleHtml}${variant}\n      ${priceLine}`);
     });
     if (Number(order.totalAmount) > 0) {
       lines.push('', `💰 <b>Итого: ${fmtSum(order.totalAmount)}</b>`);
+    } else {
+      lines.push('', `💰 <b>Цена:</b> <i>не указана</i>`);
     }
   }
 
@@ -341,6 +347,12 @@ function buildOrderKeyboard(order) {
     });
     rows.push([stBtn('processing', '⏳ В работе'), stBtn('shipped', '🚚 Отправлен')]);
     rows.push([stBtn('completed', '✅ Выполнен'), stBtn('cancelled', '❌ Отменён')]);
+    rows.push([
+      {
+        text: Number(order.totalAmount) > 0 ? '💰 Изменить цену' : '💰 Указать цену',
+        callback_data: `ordprice:${oid}`
+      }
+    ]);
   }
 
   const contactRow = [];
@@ -377,6 +389,7 @@ function collectOrderPhotos(order, productMap) {
     ].filter(Boolean);
 
     for (const imgUrl of rawList) {
+      if (/\.(mp4|webm|mov|m4v|ogv|ogg)(\?|#|$)/i.test(String(imgUrl || ''))) continue;
       const localPath = resolveLocalImagePath(imgUrl);
       if (localPath && !seen.has(localPath)) {
         seen.add(localPath);
@@ -649,7 +662,9 @@ async function handleClientOrderTrack(chatId, rawInput) {
     `${st.icon} <b>Статус:</b> ${st.label}\n` +
     `🕒 <b>Оформлен:</b> ${escapeHtml(fmtTime(order.createdAt))}\n` +
     (itemsLines ? `\n<b>Состав:</b>\n${itemsLines}\n` : '') +
-    (Number(order.totalAmount) > 0 ? `\n💰 <b>Сумма:</b> ${fmtSum(order.totalAmount)}` : '');
+    (Number(order.totalAmount) > 0
+      ? `\n💰 <b>Сумма:</b> ${fmtSum(order.totalAmount)}`
+      : `\n💰 <b>Сумма:</b> <i>не указана (уточняется)</i>`);
 
   await tgApiRequest('sendMessage', {
     chat_id: chatId,
@@ -1417,7 +1432,7 @@ async function renderOrdersListMessage(chatId, mode = 'custom', page = 0, editMe
       const st = STATUS_META[o.status] || STATUS_META.new;
       const typeIco = o.isCustomDesign ? '🎨' : '📦';
       const shortName = String(o.customerName || 'Клиент').slice(0, 16);
-      const sumShort = `${Number(o.totalAmount || 0).toLocaleString('ru-RU')} сум`;
+      const sumShort = Number(o.totalAmount) > 0 ? fmtSum(o.totalAmount) : 'не указана';
       kbRows.push([
         {
           text: `${st.icon}${typeIco} ${o.orderNumber} · ${shortName} · ${sumShort}`,
@@ -1781,7 +1796,7 @@ async function renderAdminAgentOrders(chatId, targetChatId, page = 0, editMessag
     orders.forEach((o) => {
       const st = STATUS_META[o.status] || STATUS_META.new;
       const shortName = String(o.customerName || 'Клиент').slice(0, 16);
-      const sumShort = `${Number(o.totalAmount || 0).toLocaleString('ru-RU')} сум`;
+      const sumShort = Number(o.totalAmount) > 0 ? fmtSum(o.totalAmount) : 'не указана';
       kbRows.push([
         {
           text: `${st.icon} ${o.orderNumber} · ${shortName} · ${sumShort}`,
@@ -1935,7 +1950,7 @@ async function handleOrderSearch(chatId, rawQuery) {
     const typeIco = o.isCustomDesign ? '🎨' : '📦';
     return [
       {
-        text: `${st.icon}${typeIco} ${o.orderNumber} · ${String(o.customerName || '').slice(0, 16)} · ${fmtSum(o.totalAmount)}`,
+        text: `${st.icon}${typeIco} ${o.orderNumber} · ${String(o.customerName || '').slice(0, 16)} · ${Number(o.totalAmount) > 0 ? fmtSum(o.totalAmount) : 'не указана'}`,
         callback_data: `ord:${String(o._id)}`
       }
     ];
@@ -1986,6 +2001,49 @@ async function handleAdminMessage(chatId, text, rawMsg = null) {
   // Обработка ввода админа (свой % или заметка для агента)
   const aSess = adminSessions.get(chatId);
   if (aSess && !t.startsWith('/') && !['🎨 Свой дизайн', '📦 Обычные заказы', '🆕 Новые заявки', '✅ Выполненные', '📊 Статистика', '🔍 Поиск заказа', '🤝 Агенты', '📢 Объявление агентам'].includes(t)) {
+    if (aSess.step === 'order_set_price') {
+      const cleaned = t.replace(/\s+/g, '').replace(/сум$/i, '').trim();
+      const amount = Number(cleaned);
+      if (!Number.isFinite(amount) || amount < 0 || amount > 1000000000) {
+        await tgApiRequest('sendMessage', {
+          chat_id: chatId,
+          text: '⚠️ Введите сумму числом в сумах (например: <code>150000</code>, или <code>0</code> чтобы сбросить цену):',
+          parse_mode: 'HTML'
+        });
+        return;
+      }
+      const rounded = Math.round(amount);
+      const existing = await Order.findById(aSess.orderId);
+      if (!existing) {
+        adminSessions.delete(chatId);
+        await tgApiRequest('sendMessage', {
+          chat_id: chatId,
+          text: 'Заказ не найден.',
+          reply_markup: ADMIN_REPLY_KEYBOARD
+        });
+        return;
+      }
+      existing.totalAmount = rounded;
+      if (Array.isArray(existing.items) && existing.items.length === 1) {
+        const q = Math.max(1, Number(existing.items[0].qty) || 1);
+        existing.items[0].price = Math.round(rounded / q);
+      }
+      await existing.save();
+      adminSessions.delete(chatId);
+
+      await tgApiRequest('sendMessage', {
+        chat_id: chatId,
+        text:
+          rounded > 0
+            ? `✅ Цена для заказа <code>${escapeHtml(existing.orderNumber)}</code> установлена: <b>${fmtSum(rounded)}</b>`
+            : `✅ Цена для заказа <code>${escapeHtml(existing.orderNumber)}</code> сброшена («не указана»).`,
+        parse_mode: 'HTML',
+        reply_markup: ADMIN_REPLY_KEYBOARD
+      });
+      await sendOrderToChat(chatId, existing.toObject());
+      return;
+    }
+
     if (aSess.step === 'agent_custom_rate') {
       const cleaned = t.replace(',', '.').replace(/%/g, '').trim();
       const num = Number(cleaned);
@@ -2470,6 +2528,34 @@ async function handleCallbackQuery(cb) {
     if (data === 'stats:refresh') {
       await sendAdminStats(chatId, msgId);
       await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id, text: 'Обновлено' });
+      return;
+    }
+
+    if (data.startsWith('ordprice:')) {
+      const oid = data.slice(9);
+      if (!mongoose.Types.ObjectId.isValid(oid)) {
+        await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id, text: 'Неверный ID заказа' });
+        return;
+      }
+      const ord = await Order.findById(oid).select('orderNumber totalAmount').lean();
+      if (!ord) {
+        await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id, text: 'Заказ не найден', show_alert: true });
+        return;
+      }
+      adminSessions.set(chatId, { step: 'order_set_price', orderId: oid });
+      const curStr = Number(ord.totalAmount) > 0 ? `\nТекущая цена: <b>${fmtSum(ord.totalAmount)}</b>` : '';
+      await tgApiRequest('sendMessage', {
+        chat_id: chatId,
+        text:
+          `💰 <b>Укажите цену для заказа <code>${escapeHtml(ord.orderNumber)}</code></b>${curStr}\n\n` +
+          `Введите сумму в сумах (например: <code>150000</code>) или <code>0</code>, чтобы сделать «не указана»:`,
+        parse_mode: 'HTML',
+        reply_markup: {
+          keyboard: [[{ text: '❌ Отмена' }]],
+          resize_keyboard: true
+        }
+      });
+      await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id });
       return;
     }
 

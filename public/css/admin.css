@@ -813,10 +813,61 @@ table.admin-table {
   border-color: var(--rose-500);
   box-shadow: 0 0 0 2px rgba(229, 72, 123, 0.2);
 }
-.photo-thumb-item img {
+.photo-thumb-item img,
+.photo-thumb-item video {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
+}
+.thumb-video-badge {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(34, 10, 21, 0.8);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.thumb-video-badge svg {
+  width: 10px;
+  height: 10px;
+  fill: currentColor;
+}
+.media-video-pill {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  z-index: 2;
+  background: rgba(34, 10, 21, 0.8);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  pointer-events: none;
+}
+.media-video-pill svg {
+  width: 10px;
+  height: 10px;
+  fill: currentColor;
+}
+.photo-add-tile-btn.is-uploading {
+  opacity: 0.72;
+  cursor: wait;
+}
+.photo-add-tile-btn.is-uploading svg {
+  animation: mpSpin 0.9s linear infinite;
+}
+@keyframes mpSpin {
+  to { transform: rotate(360deg); }
 }
 .photo-main-tag {
   position: absolute;
@@ -1989,10 +2040,12 @@ table.admin-table {
   padding: 0;
   border-style: solid;
 }
-.live-prod-visual.has-photo img {
+.live-prod-visual.has-photo img,
+.live-prod-visual.has-photo video {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
 }
 
 .live-prod-badge {
@@ -4206,5 +4259,51 @@ body.modal-open {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+
+.ord-col-sum {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.ord-sum-unset {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-500);
+  background: #f6eef2;
+  border: 1px dashed #e2c5d3;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.ord-price-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid #ebd1dd;
+  background: #fff;
+  color: var(--rose-600);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.ord-price-edit-btn:hover {
+  background: #fff2f7;
+  border-color: var(--rose-400);
+}
+.ord-price-edit-btn svg {
+  width: 11px;
+  height: 11px;
+}
+@media (max-width: 720px) {
+  .ord-col-sum {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
   }
 }

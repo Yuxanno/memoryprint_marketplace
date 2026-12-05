@@ -532,6 +532,10 @@ function getProductCartQty(productId, variantLabel) {
   return found ? Number(found.qty) || 0 : 0;
 }
 
+function isVideoUrl(url) {
+  return /\.(mp4|webm|mov|m4v|ogv|ogg)(\?|#|$)/i.test(String(url || ''));
+}
+
 function getProductPhotos(p) {
   if (!p) return [];
   const arr = Array.isArray(p.images) ? p.images.filter(Boolean) : [];
@@ -597,7 +601,10 @@ function buildProductCardHtml(p, contextPrefix = 'cat') {
 
         ${
           hasPhoto
-            ? `<img src="${escapeHtml(mainPhoto)}" alt="${escapeHtml(p.title)}" loading="lazy" />`
+            ? isVideoUrl(mainPhoto)
+              ? `<video src="${escapeHtml(mainPhoto)}" muted loop autoplay playsinline preload="metadata"></video>
+                 <span class="product-video-badge"><i data-lucide="play"></i> Видео</span>`
+              : `<img src="${escapeHtml(mainPhoto)}" alt="${escapeHtml(p.title)}" loading="lazy" />`
             : `
               <div class="product-illust-icon">
                 <i data-lucide="${escapeHtml(p.icon || 'heart')}"></i>
@@ -1432,7 +1439,12 @@ function renderProductDetailPage(idOrSlug) {
                     .map(
                       (url, idx) => `
                     <button type="button" class="pd-thumb ${idx === activePhotoIdx ? 'active' : ''}" data-pd-photo="${idx}">
-                      <img src="${escapeHtml(url)}" alt="Фото ${idx + 1}" loading="lazy" />
+                      ${
+                        isVideoUrl(url)
+                          ? `<video src="${escapeHtml(url)}#t=0.1" muted playsinline preload="metadata"></video>
+                             <span class="pd-thumb-play"><i data-lucide="play"></i></span>`
+                          : `<img src="${escapeHtml(url)}" alt="Фото ${idx + 1}" loading="lazy" />`
+                      }
                     </button>`
                     )
                     .join('')}
@@ -1449,10 +1461,12 @@ function renderProductDetailPage(idOrSlug) {
             }
             ${
               mainPhotoUrl
-                ? `<img src="${escapeHtml(mainPhotoUrl)}" alt="${escapeHtml(p.title)}" class="pd-main-img" id="pdMainImg" />
-                   <button type="button" class="pd-zoom-btn" data-lightbox-src="${escapeHtml(mainPhotoUrl)}" data-lightbox-title="${escapeHtml(p.title)}" title="Увеличить">
-                     <i data-lucide="zoom-in"></i>
-                   </button>`
+                ? isVideoUrl(mainPhotoUrl)
+                  ? `<video src="${escapeHtml(mainPhotoUrl)}" class="pd-main-video" id="pdMainVideo" controls playsinline preload="metadata" autoplay muted loop></video>`
+                  : `<img src="${escapeHtml(mainPhotoUrl)}" alt="${escapeHtml(p.title)}" class="pd-main-img" id="pdMainImg" />
+                     <button type="button" class="pd-zoom-btn" data-lightbox-src="${escapeHtml(mainPhotoUrl)}" data-lightbox-title="${escapeHtml(p.title)}" title="Увеличить">
+                       <i data-lucide="zoom-in"></i>
+                     </button>`
                 : `<div class="pd-placeholder-ico"><i data-lucide="${escapeHtml(p.icon || 'camera')}"></i></div>`
             }
             ${

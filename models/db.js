@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const { Category, Product, Banner, PriceGroup, Order, Settings } = require('./schemas');
+const { collectProductUploadUrls, cleanupUnusedUploadUrls } = require('../services/mediaService');
 
 const defaultSettings = {
   key: 'main',
@@ -193,7 +194,17 @@ async function saveProduct(payload, id = null) {
   };
 
   if (id) {
-    return await Product.findByIdAndUpdate(id, clean, { new: true }).lean();
+    const prevDoc = await Product.findById(id).lean();
+    const updated = await Product.findByIdAndUpdate(id, clean, { new: true }).lean();
+    if (prevDoc) {
+      const prevUrls = collectProductUploadUrls(prevDoc);
+      const nextSet = new Set(collectProductUploadUrls(updated));
+      const removedUrls = prevUrls.filter((u) => !nextSet.has(u));
+      if (removedUrls.length) {
+        await cleanupUnusedUploadUrls(removedUrls, { Product, Banner, PriceGroup });
+      }
+    }
+    return updated;
   }
   const created = await Product.create(clean);
   return created.toObject();
@@ -201,7 +212,14 @@ async function saveProduct(payload, id = null) {
 
 async function deleteProduct(id) {
   assertMongo();
+  const existing = await Product.findById(id).lean();
   await Product.findByIdAndDelete(id);
+  if (existing) {
+    const urls = collectProductUploadUrls(existing);
+    if (urls.length) {
+      await cleanupUnusedUploadUrls(urls, { Product, Banner, PriceGroup });
+    }
+  }
   return true;
 }
 
@@ -346,6 +364,26 @@ async function updateOrderStatus(id, status) {
   return await Order.findByIdAndUpdate(id, { status }, { new: true }).lean();
 }
 
+async function updateOrder(id, payload = {}) {
+  assertMongo();
+  const order = await Order.findById(id);
+  if (!order) return null;
+
+  if (payload.status && ['new', 'processing', 'shipped', 'completed', 'cancelled'].includes(payload.status)) {
+    order.status = payload.status;
+  }
+  if (payload.totalAmount !== undefined) {
+    const amt = Math.max(0, Math.round(Number(payload.totalAmount) || 0));
+    order.totalAmount = amt;
+    if (Array.isArray(order.items) && order.items.length === 1) {
+      const q = Math.max(1, Number(order.items[0].qty) || 1);
+      order.items[0].price = Math.round(amt / q);
+    }
+  }
+  await order.save();
+  return order.toObject();
+}
+
 async function deleteOrder(id) {
   assertMongo();
   await Order.findByIdAndDelete(id);
@@ -374,6 +412,7 @@ module.exports = {
   deletePriceGroup,
   createOrder,
   updateOrderStatus,
+  updateOrder,
   deleteOrder,
   saveSettings
 };
