@@ -218,6 +218,9 @@ async function apiFetch(url, options = {}) {
     logoutAdmin();
     throw new Error('Сессия завершена — войдите снова');
   }
+  if (res.status === 413) {
+    throw new Error('Файл слишком большой для сервера (413). Увеличьте client_max_body_size в Nginx.');
+  }
   if (!res.ok) {
     throw new Error(json.error || 'Ошибка запроса');
   }
@@ -248,32 +251,61 @@ async function uploadPhotoFile(fileInput, onUploaded) {
 async function uploadMultiplePhotoFiles(fileInput, onUploadedUrls, triggerBtn = null) {
   const files = Array.from(fileInput.files || []);
   if (!files.length) return;
-  const fd = new FormData();
-  files.forEach((f) => fd.append('photos', f));
-  const hasVideo = files.some((f) => /^video\//i.test(f.type || '') || /\.(mp4|webm|mov|m4v|mkv|3gp)$/i.test(f.name || ''));
   const prevBtnHtml = triggerBtn ? triggerBtn.innerHTML : '';
+  const uploadedUrls = [];
+  let totalOrig = 0;
+  let totalSaved = 0;
+  let lastError = '';
+
   if (triggerBtn) {
     triggerBtn.disabled = true;
     triggerBtn.classList.add('is-uploading');
-    triggerBtn.innerHTML = `<i data-lucide="loader-2"></i> <span>${hasVideo ? 'Загрузка и сжатие видео...' : 'Загрузка и сжатие...'}</span>`;
-    refreshAdminIcons();
   }
+
   try {
-    const res = await apiFetch('/api/admin/upload', { method: 'POST', body: fd });
-    const urls = Array.isArray(res.urls) && res.urls.length ? res.urls : res.url ? [res.url] : [];
-    if (urls.length) {
-      onUploadedUrls(urls);
-      const items = Array.isArray(res.items) ? res.items : [];
-      const totalOrig = items.reduce((s, it) => s + (Number(it.originalSize) || 0), 0);
-      const totalSaved = items.reduce((s, it) => s + (Number(it.savedSize) || 0), 0);
-      if (totalOrig > 0 && totalSaved > 0 && totalSaved < totalOrig) {
-        showAdminToast(`Загружено (${urls.length}): ${formatFileSizeShort(totalOrig)} → ${formatFileSizeShort(totalSaved)}`);
-      } else {
-        showAdminToast(`Загружено файлов: ${urls.length}`);
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const isVid = /^video\//i.test(f.type || '') || /\.(mp4|webm|mov|m4v|mkv|3gp)$/i.test(f.name || '');
+      if (triggerBtn) {
+        const progressText =
+          files.length > 1
+            ? `${isVid ? 'Сжатие видео' : 'Загрузка'} ${i + 1} из ${files.length}...`
+            : isVid
+              ? 'Загрузка и сжатие видео...'
+              : 'Загрузка и сжатие...';
+        triggerBtn.innerHTML = `<i data-lucide="loader-2"></i> <span>${progressText}</span>`;
+        refreshAdminIcons();
+      }
+
+      const fd = new FormData();
+      fd.append('photos', f);
+      try {
+        const res = await apiFetch('/api/admin/upload', { method: 'POST', body: fd });
+        const urls = Array.isArray(res.urls) && res.urls.length ? res.urls : res.url ? [res.url] : [];
+        if (urls.length) {
+          uploadedUrls.push(...urls);
+          const items = Array.isArray(res.items) ? res.items : [];
+          totalOrig += items.reduce((s, it) => s + (Number(it.originalSize) || 0), 0);
+          totalSaved += items.reduce((s, it) => s + (Number(it.savedSize) || 0), 0);
+        }
+      } catch (err) {
+        lastError = err.message || 'Ошибка загрузки файла';
       }
     }
-  } catch (err) {
-    showAdminToast(err.message);
+
+    if (uploadedUrls.length) {
+      onUploadedUrls(uploadedUrls);
+      if (totalOrig > 0 && totalSaved > 0 && totalSaved < totalOrig) {
+        showAdminToast(
+          `Загружено (${uploadedUrls.length}): ${formatFileSizeShort(totalOrig)} → ${formatFileSizeShort(totalSaved)}`
+        );
+      } else {
+        showAdminToast(`Загружено файлов: ${uploadedUrls.length}`);
+      }
+    }
+    if (lastError && uploadedUrls.length < files.length) {
+      showAdminToast(lastError);
+    }
   } finally {
     fileInput.value = '';
     if (triggerBtn) {
@@ -1244,10 +1276,14 @@ function openBannerModal(item = null) {
           </div>
         </div>
 
-        <!-- Куда ведёт клик (ссылка определяется автоматически, без ручного ввода URL!) -->
+        <!-- Куда ведёт клик (готовые варианты или своя ссылка) -->
         <div class="field">
-          <label>Куда перейдёт клиент при нажатии? (ссылка подставится сама)</label>
-          <div class="chips-row" id="bLinkTargets" style="margin-bottom:6px;">
+          <label>Куда перейдёт клиент при нажатии?</label>
+          ${(() => {
+            const presetLinks = ['#catalog', tgUrl, waUrl, '#gift-builder'];
+            const isCustomLink = Boolean(draft.buttonLink) && !presetLinks.includes(draft.buttonLink);
+            return `
+          <div class="chips-row" id="bLinkTargets" style="margin-bottom:8px;">
             <button type="button" class="quick-pick-chip ${draft.buttonLink === '#catalog' ? 'active' : ''}" data-blink="#catalog" data-blabel="Перейти в каталог">
               В каталог
             </button>
@@ -1260,7 +1296,15 @@ function openBannerModal(item = null) {
             <button type="button" class="quick-pick-chip ${draft.buttonLink === '#gift-builder' ? 'active' : ''}" data-blink="#gift-builder" data-blabel="Собрать бокс">
               Конструктор бокса
             </button>
+            <button type="button" class="quick-pick-chip ${isCustomLink ? 'active' : ''}" data-blink="__custom__">
+              <i data-lucide="link"></i> Своё
+            </button>
           </div>
+          <div class="field" id="bCustomLinkWrap" style="display:${isCustomLink ? 'grid' : 'none'}; margin-bottom:8px;">
+            <label>Своя ссылка (URL, Telegram, Instagram или раздел сайта)</label>
+            <input type="text" id="bCustomLinkInp" value="${esc(draft.buttonLink)}" placeholder="https://t.me/... или https://instagram.com/... или /catalog" />
+          </div>`;
+          })()}
           <div class="field">
             <label>Текст на кнопке баннера</label>
             <input type="text" id="bBtnTextInp" value="${esc(draft.buttonText)}" placeholder="Подробнее" />
@@ -1371,6 +1415,10 @@ function openBannerModal(item = null) {
     if (preset) {
       draft.buttonLink = preset.buttonLink;
       document.querySelectorAll('[data-blink]').forEach((c) => c.classList.toggle('active', c.dataset.blink === draft.buttonLink));
+      const customWrap = document.getElementById('bCustomLinkWrap');
+      const customInp = document.getElementById('bCustomLinkInp');
+      if (customWrap) customWrap.style.display = 'none';
+      if (customInp) customInp.value = draft.buttonLink;
       if (!item) {
         draft.buttonText = preset.buttonText;
         draft.title = preset.sampleTitle;
@@ -1440,16 +1488,39 @@ function openBannerModal(item = null) {
   document.getElementById('bLinkTargets')?.addEventListener('click', (e) => {
     const chip = e.target.closest('[data-blink]');
     if (!chip) return;
-    draft.buttonLink = chip.dataset.blink;
+    const targetVal = chip.dataset.blink;
+    const customWrap = document.getElementById('bCustomLinkWrap');
+    const customInp = document.getElementById('bCustomLinkInp');
+    document.querySelectorAll('[data-blink]').forEach((c) => c.classList.toggle('active', c === chip));
+
+    if (targetVal === '__custom__') {
+      if (customWrap) customWrap.style.display = 'grid';
+      if (customInp) {
+        customInp.value = draft.buttonLink || '';
+        customInp.focus();
+      }
+      return;
+    }
+
+    if (customWrap) customWrap.style.display = 'none';
+    draft.buttonLink = targetVal;
+    if (customInp) customInp.value = targetVal;
     draft.buttonText = chip.dataset.blabel || draft.buttonText;
     document.getElementById('bBtnTextInp').value = draft.buttonText;
-    document.querySelectorAll('[data-blink]').forEach((c) => c.classList.toggle('active', c === chip));
     renderLiveBanner();
+  });
+
+  document.getElementById('bCustomLinkInp')?.addEventListener('input', (e) => {
+    draft.buttonLink = e.target.value.trim();
   });
 
   document.getElementById('bannerStudioForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     syncBannerBadgeText();
+    let finalLink = String(draft.buttonLink || '').trim() || '#catalog';
+    if (finalLink && !/^(#|\/|https?:\/\/|mailto:|tel:)/i.test(finalLink)) {
+      finalLink = `https://${finalLink}`;
+    }
     const payload = {
       type: draft.type,
       displayMode: draft.displayMode,
@@ -1460,7 +1531,7 @@ function openBannerModal(item = null) {
       image: draft.image,
       bgTheme: draft.bgTheme || getRandomBannerTheme(),
       buttonText: draft.buttonText.trim() || 'Подробнее',
-      buttonLink: draft.buttonLink || '#catalog',
+      buttonLink: finalLink,
       active: true
     };
     try {
