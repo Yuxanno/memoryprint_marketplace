@@ -3508,9 +3508,88 @@ function bindAuthEvents() {
     });
   });
 
+  const regLoginInp = document.getElementById('authRegLogin');
+  const regLoginStatus = document.getElementById('authRegLoginStatus');
   const regPhoneInp = document.getElementById('authRegPhone');
+  const regPhoneStatus = document.getElementById('authRegPhoneStatus');
+
+  let loginCheckTimer = null;
+  let phoneCheckTimer = null;
+  let regChecks = { loginOk: false, phoneOk: false };
+
+  const setCheckStatus = (el, kind, text) => {
+    if (!el) return;
+    el.className = `auth-check-status${kind ? ` ${kind}` : ''}`;
+    el.textContent = text || '';
+  };
+
+  regLoginInp?.addEventListener('input', (e) => {
+    const cleaned = e.target.value.replace(/[^a-zA-Z0-9._-]/g, '').toLowerCase();
+    if (cleaned !== e.target.value) e.target.value = cleaned;
+    clearTimeout(loginCheckTimer);
+    regChecks.loginOk = false;
+
+    if (!cleaned) {
+      setCheckStatus(regLoginStatus, '', '');
+      return;
+    }
+    if (cleaned.length < 3) {
+      setCheckStatus(regLoginStatus, 'err', 'Минимум 3 символа (латиница, цифры, _ . -)');
+      return;
+    }
+
+    setCheckStatus(regLoginStatus, 'pending', 'Проверяем логин...');
+    loginCheckTimer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/auth/check?login=${encodeURIComponent(cleaned)}`);
+        const json = await res.json().catch(() => ({}));
+        if (regLoginInp.value !== cleaned) return;
+        regChecks.loginOk = Boolean(json.loginAvailable);
+        setCheckStatus(
+          regLoginStatus,
+          json.loginAvailable ? 'ok' : 'err',
+          json.loginAvailable ? `✓ ${json.loginMessage || 'Логин свободен'}` : `✕ ${json.loginMessage || 'Логин занят'}`
+        );
+      } catch {
+        setCheckStatus(regLoginStatus, '', '');
+      }
+    }, 280);
+  });
+
   regPhoneInp?.addEventListener('input', (e) => {
     e.target.value = formatUzPhoneLive(e.target.value);
+    const val = e.target.value;
+    const digits = val.replace(/\D/g, '');
+    clearTimeout(phoneCheckTimer);
+    regChecks.phoneOk = false;
+
+    if (!digits) {
+      setCheckStatus(regPhoneStatus, '', '');
+      return;
+    }
+    if (digits.length < 12) {
+      setCheckStatus(regPhoneStatus, 'pending', 'Введите номер полностью...');
+      return;
+    }
+
+    setCheckStatus(regPhoneStatus, 'pending', 'Проверяем номер...');
+    phoneCheckTimer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/auth/check?phone=${encodeURIComponent(val)}`);
+        const json = await res.json().catch(() => ({}));
+        if (regPhoneInp.value !== val) return;
+        regChecks.phoneOk = Boolean(json.phoneAvailable);
+        setCheckStatus(
+          regPhoneStatus,
+          json.phoneAvailable ? 'ok' : 'err',
+          json.phoneAvailable
+            ? `✓ ${json.phoneMessage || 'Номер свободен'}`
+            : `✕ ${json.phoneMessage || 'Этот номер уже зарегистрирован'}`
+        );
+      } catch {
+        setCheckStatus(regPhoneStatus, '', '');
+      }
+    }, 280);
   });
 
   // Вход (поддерживает и обычных пользователей, и вход в админ-панель через admin / пароль)
@@ -3575,6 +3654,7 @@ function bindAuthEvents() {
   document.getElementById('userRegisterForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fullName = document.getElementById('authRegName')?.value.trim() || '';
+    const login = document.getElementById('authRegLogin')?.value.trim().toLowerCase() || '';
     const phone = document.getElementById('authRegPhone')?.value.trim() || '';
     const telegram = document.getElementById('authRegTg')?.value.trim() || '';
     const city = document.getElementById('authRegCity')?.value.trim() || 'г. Бухара';
@@ -3591,13 +3671,15 @@ function bindAuthEvents() {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fullName, phone, telegram, city, password })
+        body: JSON.stringify({ fullName, login, phone, telegram, city, password })
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Не удалось создать аккаунт');
 
       setUserSession(json.token, json.user);
       document.getElementById('userRegisterForm')?.reset();
+      setCheckStatus(regLoginStatus, '', '');
+      setCheckStatus(regPhoneStatus, '', '');
       fireConfetti();
       showToast(`Добро пожаловать, ${json.user?.fullName || ''}!`);
 
@@ -3804,14 +3886,21 @@ function renderAccountPage(isLoadingOrders = false) {
             </div>
           </div>
           <div class="auth-field">
+            <label for="accProfLogin">Логин</label>
+            <div class="auth-input-wrap">
+              <i data-lucide="at-sign"></i>
+              <input type="text" id="accProfLogin" value="${escapeHtml(u.login || '')}" placeholder="ваш_логин" ${u.isAdmin ? 'readonly' : ''} autocapitalize="none" spellcheck="false" />
+            </div>
+          </div>
+        </div>
+        <div class="auth-grid-2">
+          <div class="auth-field">
             <label for="accProfPhone">Телефон</label>
             <div class="auth-input-wrap">
               <i data-lucide="phone"></i>
               <input type="tel" id="accProfPhone" required value="${escapeHtml(u.phone)}" />
             </div>
           </div>
-        </div>
-        <div class="auth-grid-2">
           <div class="auth-field">
             <label for="accProfTg">Telegram</label>
             <div class="auth-input-wrap">
@@ -3819,6 +3908,8 @@ function renderAccountPage(isLoadingOrders = false) {
               <input type="text" id="accProfTg" value="${escapeHtml(u.telegram || '')}" placeholder="@username" />
             </div>
           </div>
+        </div>
+        <div class="auth-grid-2">
           <div class="auth-field">
             <label for="accProfCity">Город</label>
             <div class="auth-input-wrap">
@@ -3826,12 +3917,12 @@ function renderAccountPage(isLoadingOrders = false) {
               <input type="text" id="accProfCity" value="${escapeHtml(u.city || 'г. Бухара')}" />
             </div>
           </div>
-        </div>
-        <div class="auth-field">
-          <label for="accProfAddress">Адрес доставки</label>
-          <div class="auth-input-wrap">
-            <i data-lucide="home"></i>
-            <input type="text" id="accProfAddress" value="${escapeHtml(u.address || '')}" placeholder="Улица, дом, ориентир" />
+          <div class="auth-field">
+            <label for="accProfAddress">Адрес доставки</label>
+            <div class="auth-input-wrap">
+              <i data-lucide="home"></i>
+              <input type="text" id="accProfAddress" value="${escapeHtml(u.address || '')}" placeholder="Улица, дом, ориентир" />
+            </div>
           </div>
         </div>
         <button type="submit" class="btn-primary acc-save-btn">
@@ -3972,6 +4063,7 @@ function renderAccountPage(isLoadingOrders = false) {
         method: 'PUT',
         body: JSON.stringify({
           fullName: root.querySelector('#accProfName')?.value.trim(),
+          login: root.querySelector('#accProfLogin')?.value.trim().toLowerCase(),
           phone: root.querySelector('#accProfPhone')?.value.trim(),
           telegram: root.querySelector('#accProfTg')?.value.trim(),
           city: root.querySelector('#accProfCity')?.value.trim(),

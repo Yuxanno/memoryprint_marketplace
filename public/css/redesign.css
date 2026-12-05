@@ -4290,3 +4290,22 @@ body.is-product-detail .floating-socials {
     justify-content: center;
   }
 }
+
+
+.auth-check-status {
+  display: block;
+  min-height: 15px;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding-left: 4px;
+  line-height: 1.3;
+}
+.auth-check-status.ok {
+  color: #15803d;
+}
+.auth-check-status.err {
+  color: #dc2626;
+}
+.auth-check-status.pending {
+  color: var(--ink-500);
+}

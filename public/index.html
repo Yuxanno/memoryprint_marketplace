@@ -82,7 +82,7 @@
 
   <link rel="stylesheet" href="/vendor/swiper/swiper-bundle.min.css" />
   <link rel="stylesheet" href="/css/styles.css?v=14" />
-  <link rel="stylesheet" href="/css/redesign.css?v=16" />
+  <link rel="stylesheet" href="/css/redesign.css?v=17" />
 </head>
 <body>
   <!-- Тонкий GPU-индикатор прогресса прокрутки страницы -->
@@ -870,11 +870,21 @@
             </div>
 
             <div class="auth-field">
+              <label for="authRegLogin">Придумайте логин *</label>
+              <div class="auth-input-wrap">
+                <i data-lucide="at-sign"></i>
+                <input type="text" id="authRegLogin" required placeholder="Например: aziza_2026" autocomplete="username" autocapitalize="none" spellcheck="false" />
+              </div>
+              <span class="auth-check-status" id="authRegLoginStatus"></span>
+            </div>
+
+            <div class="auth-field">
               <label for="authRegPhone">Номер телефона *</label>
               <div class="auth-input-wrap">
                 <i data-lucide="phone"></i>
                 <input type="tel" id="authRegPhone" required placeholder="+998 (90) 123-45-67" autocomplete="tel" />
               </div>
+              <span class="auth-check-status" id="authRegPhoneStatus"></span>
             </div>
 
             <div class="auth-grid-2">
@@ -1223,6 +1233,6 @@
   <script src="/vendor/lucide/lucide.min.js"></script>
   <script src="/vendor/swiper/swiper-bundle.min.js"></script>
   <script src="/vendor/confetti/confetti.browser.js"></script>
-  <script src="/js/app.js?v=17"></script>
+  <script src="/js/app.js?v=18"></script>
 </body>
 </html>

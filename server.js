@@ -195,9 +195,19 @@ function requireAdmin(req, res, next) {
 function normalizePhoneDigits(raw) {
   let digits = String(raw || '').replace(/\D/g, '');
   if (!digits) return '';
-  if (digits.length === 9) digits = `998${digits}`;
-  else if (digits.length === 10 && digits.startsWith('8')) digits = `998${digits.slice(1)}`;
+  if (digits.startsWith('00998') && digits.length === 14) digits = digits.slice(2);
+  else if (digits.startsWith('8998') && digits.length === 13) digits = digits.slice(1);
+  else if (digits.length === 9) digits = `998${digits}`;
+  else if (digits.length === 10 && (digits.startsWith('8') || digits.startsWith('0'))) digits = `998${digits.slice(1)}`;
   return digits;
+}
+
+function normalizeLogin(raw) {
+  return String(raw || '').trim().toLowerCase();
+}
+
+function isValidLoginFormat(login) {
+  return /^[a-z0-9._-]{3,24}$/i.test(login);
 }
 
 function hashPassword(password) {
@@ -248,6 +258,7 @@ function publicUserDto(u) {
   return {
     id: String(u._id),
     fullName: u.fullName || '',
+    login: u.login || '',
     phone: u.phone || '',
     telegram: u.telegram || '',
     city: u.city || 'г. Бухара',
@@ -290,10 +301,57 @@ app.get('/api/bootstrap', async (_req, res) => {
 });
 
 // ==================== USER AUTH & ACCOUNT API ====================
+// Моментальная проверка занятости логина и телефона
+app.get('/api/auth/check', async (req, res) => {
+  try {
+    const rawLogin = req.query.login;
+    const rawPhone = req.query.phone;
+    const out = {};
+
+    if (rawLogin !== undefined) {
+      const cleanLogin = normalizeLogin(rawLogin);
+      if (!cleanLogin) {
+        out.loginAvailable = false;
+        out.loginMessage = '';
+      } else if (!isValidLoginFormat(cleanLogin)) {
+        out.loginAvailable = false;
+        out.loginMessage = 'От 3 до 24 символов: латиница, цифры, _ . -';
+      } else if (cleanLogin === ADMIN_LOGIN.toLowerCase()) {
+        out.loginAvailable = false;
+        out.loginMessage = 'Этот логин занят';
+      } else {
+        const exists = await User.exists({ login: cleanLogin });
+        out.loginAvailable = !exists;
+        out.loginMessage = exists ? 'Этот логин уже занят' : 'Логин свободен';
+      }
+    }
+
+    if (rawPhone !== undefined) {
+      const digits = normalizePhoneDigits(rawPhone);
+      if (!digits || digits.length < 12) {
+        out.phoneAvailable = false;
+        out.phoneMessage = digits.length > 0 ? 'Введите полный номер (9 цифр)' : '';
+      } else {
+        const last9 = digits.slice(-9);
+        const exists = await User.exists({
+          $or: [{ phoneDigits: digits }, { phoneDigits: { $regex: `${last9}$` } }]
+        });
+        out.phoneAvailable = !exists;
+        out.phoneMessage = exists ? 'Этот номер уже зарегистрирован' : 'Номер свободен';
+      }
+    }
+
+    return res.json({ ok: true, ...out });
+  } catch (err) {
+    return res.status(500).json({ error: 'Ошибка проверки' });
+  }
+});
+
 app.post('/api/auth/register', async (req, res) => {
   try {
-    const { fullName, phone, password, telegram, city } = req.body || {};
+    const { fullName, login, phone, password, telegram, city } = req.body || {};
     const cleanName = String(fullName || '').trim();
+    const cleanLogin = normalizeLogin(login);
     const cleanPhone = String(phone || '').trim();
     const phoneDigits = normalizePhoneDigits(cleanPhone);
     const cleanPassword = String(password || '');
@@ -301,20 +359,34 @@ app.post('/api/auth/register', async (req, res) => {
     if (cleanName.length < 2) {
       return res.status(400).json({ error: 'Введите ваше имя (минимум 2 символа)' });
     }
-    if (phoneDigits.length < 9) {
+    if (!isValidLoginFormat(cleanLogin)) {
+      return res.status(400).json({ error: 'Логин: от 3 до 24 символов (латиница, цифры, _ . -)' });
+    }
+    if (cleanLogin === ADMIN_LOGIN.toLowerCase()) {
+      return res.status(409).json({ error: 'Этот логин занят — выберите другой' });
+    }
+    if (phoneDigits.length < 12) {
       return res.status(400).json({ error: 'Введите корректный номер телефона' });
     }
     if (cleanPassword.length < 6) {
       return res.status(400).json({ error: 'Пароль должен содержать минимум 6 символов' });
     }
 
-    const exists = await User.findOne({ phoneDigits }).lean();
-    if (exists) {
+    const last9 = phoneDigits.slice(-9);
+    const [loginExists, phoneExists] = await Promise.all([
+      User.exists({ login: cleanLogin }),
+      User.exists({ $or: [{ phoneDigits }, { phoneDigits: { $regex: `${last9}$` } }] })
+    ]);
+    if (loginExists) {
+      return res.status(409).json({ error: 'Этот логин уже занят — выберите другой' });
+    }
+    if (phoneExists) {
       return res.status(409).json({ error: 'Аккаунт с этим номером уже существует — попробуйте войти' });
     }
 
     const created = await User.create({
       fullName: cleanName,
+      login: cleanLogin,
       phone: cleanPhone,
       phoneDigits,
       telegram: String(telegram || '').trim(),
@@ -370,11 +442,23 @@ app.post('/api/auth/login', async (req, res) => {
       });
     }
 
-    const phoneDigits = normalizePhoneDigits(cleanId);
-    const query =
-      phoneDigits.length >= 9
-        ? { $or: [{ phoneDigits }, { login: cleanId.toLowerCase() }] }
-        : { login: cleanId.toLowerCase() };
+    const lowerId = cleanId.toLowerCase();
+    const hasLetters = /[a-zа-яё]/i.test(cleanId);
+    const phoneDigits = hasLetters ? '' : normalizePhoneDigits(cleanId);
+
+    let query;
+    if (phoneDigits.length >= 9) {
+      const last9 = phoneDigits.slice(-9);
+      query = {
+        $or: [
+          { phoneDigits },
+          { phoneDigits: { $regex: `${last9}$` } },
+          { login: lowerId }
+        ]
+      };
+    } else {
+      query = { login: lowerId };
+    }
 
     const user = await User.findOne(query).lean();
     if (!user || !verifyPassword(cleanPassword, user.passwordHash)) {
@@ -397,19 +481,37 @@ app.get('/api/auth/me', requireUser, (req, res) => {
 
 app.put('/api/account/profile', requireUser, async (req, res) => {
   try {
-    const { fullName, phone, telegram, city, address } = req.body || {};
+    const { fullName, login, phone, telegram, city, address } = req.body || {};
     const cleanName = String(fullName || '').trim();
     const cleanPhone = String(phone || '').trim();
     const phoneDigits = normalizePhoneDigits(cleanPhone);
+    const isAdminUser = String(req.user.login || '').toLowerCase() === ADMIN_LOGIN.toLowerCase();
+    const cleanLogin = isAdminUser ? req.user.login : normalizeLogin(login ?? req.user.login);
 
     if (cleanName.length < 2) {
       return res.status(400).json({ error: 'Укажите корректное имя' });
+    }
+    if (!isAdminUser && cleanLogin) {
+      if (!isValidLoginFormat(cleanLogin)) {
+        return res.status(400).json({ error: 'Логин: от 3 до 24 символов (латиница, цифры, _ . -)' });
+      }
+      if (cleanLogin === ADMIN_LOGIN.toLowerCase()) {
+        return res.status(409).json({ error: 'Этот логин занят' });
+      }
+      const loginConflict = await User.findOne({ login: cleanLogin, _id: { $ne: req.user._id } }).lean();
+      if (loginConflict) {
+        return res.status(409).json({ error: 'Этот логин уже занят другим аккаунтом' });
+      }
     }
     if (phoneDigits.length < 9) {
       return res.status(400).json({ error: 'Укажите корректный номер телефона' });
     }
 
-    const conflict = await User.findOne({ phoneDigits, _id: { $ne: req.user._id } }).lean();
+    const last9 = phoneDigits.slice(-9);
+    const conflict = await User.findOne({
+      $or: [{ phoneDigits }, { phoneDigits: { $regex: `${last9}$` } }],
+      _id: { $ne: req.user._id }
+    }).lean();
     if (conflict) {
       return res.status(409).json({ error: 'Этот номер телефона уже привязан к другому аккаунту' });
     }
@@ -418,6 +520,7 @@ app.put('/api/account/profile', requireUser, async (req, res) => {
       req.user._id,
       {
         fullName: cleanName,
+        login: cleanLogin,
         phone: cleanPhone,
         phoneDigits,
         telegram: String(telegram || '').trim(),
