@@ -82,7 +82,7 @@
 
   <link rel="stylesheet" href="/vendor/swiper/swiper-bundle.min.css" />
   <link rel="stylesheet" href="/css/styles.css?v=13" />
-  <link rel="stylesheet" href="/css/redesign.css?v=13" />
+  <link rel="stylesheet" href="/css/redesign.css?v=14" />
 </head>
 <body>
   <!-- Тонкий GPU-индикатор прогресса прокрутки страницы -->
@@ -1011,22 +1011,32 @@
 
             <div class="co-fields" id="physicalDeliveryFields" style="grid-template-columns: 1fr;">
               <div class="form-field" id="orderCityFieldWrap">
-                <label for="orderCity">Город</label>
-                <select id="orderCity">
-                  <option value="г. Бухара">г. Бухара</option>
-                  <option value="г. Ташкент и область">г. Ташкент и область</option>
-                  <option value="Самарканд">Самарканд</option>
-                  <option value="Навои">Навои</option>
-                  <option value="Кашкадарья (Карши)">Кашкадарья (Карши)</option>
-                  <option value="Фергана / Маргилан / Коканд">Фергана / Маргилан / Коканд</option>
-                  <option value="Андижан">Андижан</option>
-                  <option value="Наманган">Наманган</option>
-                  <option value="Хорезм (Ургенч / Хива)">Хорезм (Ургенч / Хива)</option>
-                  <option value="Каракалпакстан (Нукус)">Каракалпакстан (Нукус)</option>
-                  <option value="Сурхандарья (Термез)">Сурхандарья (Термез)</option>
-                  <option value="Джизак / Сырдарья">Джизак / Сырдарья</option>
-                  <option value="Только онлайн (PDF формат)">Только онлайн (PDF)</option>
-                </select>
+                <label>Город</label>
+                <input type="hidden" id="orderCity" value="г. Бухара" />
+                <div class="mp-select order-city-select" id="orderCityDropdown">
+                  <button type="button" class="mp-select-trigger" id="orderCityTrigger" aria-expanded="false">
+                    <span class="mp-select-left">
+                      <i data-lucide="map-pin"></i>
+                      <span id="orderCityLabel">г. Бухара</span>
+                    </span>
+                    <i data-lucide="chevron-down" class="mp-select-chev"></i>
+                  </button>
+                  <div class="mp-select-menu order-city-menu" id="orderCityMenu">
+                    <button type="button" class="mp-select-opt active" data-city-val="г. Бухара"><span>г. Бухара</span><i data-lucide="check" class="mp-opt-chk"></i></button>
+                    <button type="button" class="mp-select-opt" data-city-val="г. Ташкент и область"><span>г. Ташкент и область</span><i data-lucide="check" class="mp-opt-chk"></i></button>
+                    <button type="button" class="mp-select-opt" data-city-val="Самарканд"><span>Самарканд</span><i data-lucide="check" class="mp-opt-chk"></i></button>
+                    <button type="button" class="mp-select-opt" data-city-val="Навои"><span>Навои</span><i data-lucide="check" class="mp-opt-chk"></i></button>
+                    <button type="button" class="mp-select-opt" data-city-val="Кашкадарья (Карши)"><span>Кашкадарья (Карши)</span><i data-lucide="check" class="mp-opt-chk"></i></button>
+                    <button type="button" class="mp-select-opt" data-city-val="Фергана / Маргилан / Коканд"><span>Фергана / Маргилан / Коканд</span><i data-lucide="check" class="mp-opt-chk"></i></button>
+                    <button type="button" class="mp-select-opt" data-city-val="Андижан"><span>Андижан</span><i data-lucide="check" class="mp-opt-chk"></i></button>
+                    <button type="button" class="mp-select-opt" data-city-val="Наманган"><span>Наманган</span><i data-lucide="check" class="mp-opt-chk"></i></button>
+                    <button type="button" class="mp-select-opt" data-city-val="Хорезм (Ургенч / Хива)"><span>Хорезм (Ургенч / Хива)</span><i data-lucide="check" class="mp-opt-chk"></i></button>
+                    <button type="button" class="mp-select-opt" data-city-val="Каракалпакстан (Нукус)"><span>Каракалпакстан (Нукус)</span><i data-lucide="check" class="mp-opt-chk"></i></button>
+                    <button type="button" class="mp-select-opt" data-city-val="Сурхандарья (Термез)"><span>Сурхандарья (Термез)</span><i data-lucide="check" class="mp-opt-chk"></i></button>
+                    <button type="button" class="mp-select-opt" data-city-val="Джизак / Сырдарья"><span>Джизак / Сырдарья</span><i data-lucide="check" class="mp-opt-chk"></i></button>
+                    <button type="button" class="mp-select-opt" data-city-val="Только онлайн (PDF формат)"><span>Только онлайн (PDF)</span><i data-lucide="check" class="mp-opt-chk"></i></button>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1086,6 +1096,6 @@
   <script src="/vendor/lucide/lucide.min.js"></script>
   <script src="/vendor/swiper/swiper-bundle.min.js"></script>
   <script src="/vendor/confetti/confetti.browser.js"></script>
-  <script src="/js/app.js?v=14"></script>
+  <script src="/js/app.js?v=15"></script>
 </body>
 </html>

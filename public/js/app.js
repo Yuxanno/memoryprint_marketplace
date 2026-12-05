@@ -2714,6 +2714,32 @@ function bindStaticEvents() {
       sortDrop.classList.remove('open');
       sortTrig?.setAttribute('aria-expanded', 'false');
     }
+    const cityDrop = document.getElementById('orderCityDropdown');
+    if (cityDrop && !e.target.closest('#orderCityDropdown')) {
+      cityDrop.classList.remove('open');
+      document.getElementById('orderCityTrigger')?.setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  // Кастомный выбор города в корзине (вместо системного select)
+  const cityDrop = document.getElementById('orderCityDropdown');
+  const cityTrigger = document.getElementById('orderCityTrigger');
+  cityTrigger?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = cityDrop?.classList.toggle('open');
+    cityTrigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  });
+  document.getElementById('orderCityMenu')?.addEventListener('click', (e) => {
+    const opt = e.target.closest('[data-city-val]');
+    if (!opt) return;
+    const val = opt.dataset.cityVal;
+    const hiddenInp = document.getElementById('orderCity');
+    const lbl = document.getElementById('orderCityLabel');
+    if (hiddenInp) hiddenInp.value = val;
+    if (lbl) lbl.textContent = opt.textContent.trim();
+    cityDrop?.querySelectorAll('[data-city-val]').forEach((b) => b.classList.toggle('active', b === opt));
+    cityDrop?.classList.remove('open');
+    cityTrigger?.setAttribute('aria-expanded', 'false');
   });
 
   document.getElementById('catalogViewSwitch')?.addEventListener('click', (e) => {

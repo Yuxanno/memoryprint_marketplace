@@ -699,22 +699,33 @@ function openProductModal(item = null) {
         <div class="form-grid-admin">
           <div class="field">
             <label>Категория</label>
-            <select id="pCatSel">
-              ${
-                cats.length
-                  ? cats
-                      .map(
-                        (c) =>
-                          `<option value="${esc(c.slug)}" ${draft.categorySlug === c.slug ? 'selected' : ''}>${esc(c.name)}</option>`
-                      )
-                      .join('')
-                  : `<option value="">Категорий пока нет (создайте в «Разделах»)</option>`
-              }
-            </select>
+            <div class="mp-select admin-full-select" id="pCatDropdown">
+              <button type="button" class="mp-select-trigger" id="pCatTrigger" aria-expanded="false">
+                <span class="mp-select-left">
+                  <i data-lucide="${esc(chosenCatInit?.icon || 'layers')}" id="pCatTriggerIco"></i>
+                  <span id="pCatTriggerLabel">${esc(chosenCatInit?.name || (cats[0]?.name || 'Без категории'))}</span>
+                </span>
+                <i data-lucide="chevron-down" class="mp-select-chev"></i>
+              </button>
+              <div class="mp-select-menu" id="pCatMenu">
+                ${
+                  cats.length
+                    ? cats
+                        .map(
+                          (c) => `
+                          <button type="button" class="mp-select-opt ${draft.categorySlug === c.slug ? 'active' : ''}" data-pcat-val="${esc(c.slug)}" data-pcat-ico="${esc(c.icon || 'layers')}" data-pcat-name="${esc(c.name)}">
+                            <span>${esc(c.name)}</span><i data-lucide="check"></i>
+                          </button>`
+                        )
+                        .join('')
+                    : `<div style="padding:8px 10px;font-size:12px;color:var(--ink-500);">Создайте раздел во вкладке «Разделы»</div>`
+                }
+              </div>
+            </div>
           </div>
 
           <div class="field" id="pPriceFieldWrap" style="display:${draft.isCustomOnly ? 'none' : 'grid'};">
-            <label>Цена (автоподпись: от сум/шт) *</label>
+            <label>Цена (от сум/шт) *</label>
             <div class="price-input-with-suffix">
               <input
                 type="text"
@@ -729,31 +740,35 @@ function openProductModal(item = null) {
           </div>
         </div>
 
-        <!-- ПЕРЕКЛЮЧАТЕЛЬ: ИНДИВИДУАЛЬНЫЙ ТОВАР БЕЗ ЦЕНЫ -->
-        <div class="field" style="background:#fff7fa; border:1.5px dashed #ebb6ca; border-radius:14px; padding:10px 12px;">
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--ink-950);font-weight:800;font-size:12.5px;margin:0;">
-            <input type="checkbox" id="pCustomCheck" ${draft.isCustomOnly ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--rose-600);" />
-            <span>Индивидуальный товар (без цены — клиент заполняет свои данные для заказа)</span>
+        <!-- МИНИМАЛИСТИЧНЫЙ БЛОК: ИНДИВИДУАЛЬНЫЙ ТОВАР БЕЗ ЦЕНЫ -->
+        <div class="cf-card ${draft.isCustomOnly ? 'is-on' : ''}" id="pCustomCardWrap">
+          <label class="cf-toggle-row">
+            <input type="checkbox" id="pCustomCheck" ${draft.isCustomOnly ? 'checked' : ''} />
+            <span class="cf-toggle-copy">
+              <strong>Индивидуальный товар (без цены)</strong>
+              <small>Вместо корзины — заявка с полями под этот товар</small>
+            </span>
+            <span class="cf-switch" aria-hidden="true"></span>
           </label>
 
-          <div id="pCustomConfigBox" style="display:${draft.isCustomOnly ? 'grid' : 'none'}; gap:10px; margin-top:10px; padding-top:10px; border-top:1px dashed #edd0dc;">
-            <div class="field" style="margin:0;">
-              <label>Подсказка для клиента (уникальная для этого товара)</label>
-              <input type="text" id="pCustomHintInp" value="${esc(draft.customHint)}" placeholder="Например: Укажите размер, количество и пожелания — рассчитаем цену за 10 минут" />
+          <div id="pCustomConfigBox" class="cf-body" style="display:${draft.isCustomOnly ? 'grid' : 'none'};">
+            <div class="cf-group">
+              <span class="cf-mini-lbl">Подсказка клиенту</span>
+              <input type="text" id="pCustomHintInp" class="cf-input" value="${esc(draft.customHint)}" placeholder="Например: Укажите размер и тираж — рассчитаем цену" />
             </div>
 
-            <div class="field" style="margin:0;">
-              <label>Какие поля спросить у клиента для этого товара?</label>
-              <div class="chips-row" id="pCustomFieldPresetsRow" style="margin-bottom:6px;">
+            <div class="cf-group">
+              <span class="cf-mini-lbl">Что спросить у клиента</span>
+              <div class="cf-presets" id="pCustomFieldPresetsRow">
                 ${customFieldPresets
                   .map(
                     (pf) =>
-                      `<button type="button" class="quick-pick-chip" data-add-cfield="${esc(pf)}">+ ${esc(pf)}</button>`
+                      `<button type="button" class="cf-chip ${draft.customFields.includes(pf) ? 'active' : ''}" data-add-cfield="${esc(pf)}">${esc(pf)}</button>`
                   )
                   .join('')}
               </div>
-              <div class="dyn-rows-list" id="pCustomFieldsList"></div>
-              <button type="button" class="btn btn-outline" id="pAddCustomFieldBtn" style="justify-self:start; margin-top:6px;">
+              <div class="cf-rows" id="pCustomFieldsList"></div>
+              <button type="button" class="cf-add-btn" id="pAddCustomFieldBtn">
                 <i data-lucide="plus"></i> Добавить своё поле
               </button>
             </div>
@@ -939,9 +954,10 @@ function openProductModal(item = null) {
         </p>
         ${
           !draft.isCustomOnly && draft.variants.length > 0
-            ? `<select style="width:100%;padding:5px 8px;border-radius:9px;border:1px solid #f0d5e0;background:#fff9fb;font-size:11px;font-weight:700;margin-bottom:6px;">
-                ${draft.variants.map((v) => `<option>${esc(v.label || fmtSum(v.price))}</option>`).join('')}
-              </select>`
+            ? `<div style="width:100%;padding:5px 9px;border-radius:999px;border:1px solid #f0d5e0;background:#fff9fb;font-size:11px;font-weight:700;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--ink-800);">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(draft.variants[0].label || fmtSum(draft.variants[0].price))}</span>
+                <i data-lucide="chevron-down" style="width:12px;height:12px;color:var(--rose-500);flex-shrink:0;"></i>
+              </div>`
             : ''
         }
         <div class="live-prod-bottom">
@@ -966,19 +982,26 @@ function openProductModal(item = null) {
     refreshAdminIcons();
   };
 
+  const syncPresetChips = () => {
+    document.querySelectorAll('#pCustomFieldPresetsRow [data-add-cfield]').forEach((chip) => {
+      chip.classList.toggle('active', draft.customFields.includes(chip.dataset.addCfield));
+    });
+  };
+
   const renderCustomFieldsRows = () => {
     const wrap = document.getElementById('pCustomFieldsList');
+    syncPresetChips();
     if (!wrap) return;
     if (!draft.customFields.length) {
-      wrap.innerHTML = `<div style="font-size:11.5px;color:var(--ink-500);padding:4px 2px;">Поля не добавлены — клиент увидит стандартное поле «Опишите пожелания».</div>`;
+      wrap.innerHTML = `<div class="cf-empty">Если поля не выбраны — клиент увидит обычное поле «Пожелания».</div>`;
       return;
     }
     wrap.innerHTML = draft.customFields
       .map(
         (label, idx) => `
-        <div class="dyn-row" style="grid-template-columns:1fr auto;">
-          <input type="text" placeholder="Название поля (напр. Возраст ребёнка)" value="${esc(label)}" data-cfield-idx="${idx}" />
-          <button type="button" class="btn btn-danger dyn-del-btn" data-cfield-del="${idx}" title="Удалить поле"><i data-lucide="trash-2"></i></button>
+        <div class="cf-row">
+          <input type="text" class="cf-input" placeholder="Название поля (напр. Возраст ребёнка)" value="${esc(label)}" data-cfield-idx="${idx}" />
+          <button type="button" class="cf-del-btn" data-cfield-del="${idx}" title="Удалить поле" aria-label="Удалить поле"><i data-lucide="x"></i></button>
         </div>`
       )
       .join('');
@@ -1003,11 +1026,33 @@ function openProductModal(item = null) {
     draft.title = e.target.value;
     renderLiveProductPreview();
   });
-  document.getElementById('pCatSel')?.addEventListener('change', (e) => {
-    draft.categorySlug = e.target.value;
+  const pCatDrop = document.getElementById('pCatDropdown');
+  document.getElementById('pCatTrigger')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = pCatDrop?.classList.toggle('open');
+    document.getElementById('pCatTrigger')?.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  });
+  document.getElementById('pCatMenu')?.addEventListener('click', (e) => {
+    const opt = e.target.closest('[data-pcat-val]');
+    if (!opt) return;
+    draft.categorySlug = opt.dataset.pcatVal;
     const foundCat = cats.find((c) => c.slug === draft.categorySlug);
     if (foundCat?.icon) draft.icon = foundCat.icon;
+    const lbl = document.getElementById('pCatTriggerLabel');
+    if (lbl) lbl.textContent = opt.dataset.pcatName || foundCat?.name || '';
+    const ico = document.getElementById('pCatTriggerIco');
+    if (ico && opt.dataset.pcatIco) ico.setAttribute('data-lucide', opt.dataset.pcatIco);
+    pCatDrop?.querySelectorAll('[data-pcat-val]').forEach((b) => b.classList.toggle('active', b === opt));
+    pCatDrop?.classList.remove('open');
+    document.getElementById('pCatTrigger')?.setAttribute('aria-expanded', 'false');
+    refreshAdminIcons();
     renderLiveProductPreview();
+  });
+  document.getElementById('editorModal')?.addEventListener('click', (e) => {
+    if (pCatDrop && !e.target.closest('#pCatDropdown')) {
+      pCatDrop.classList.remove('open');
+      document.getElementById('pCatTrigger')?.setAttribute('aria-expanded', 'false');
+    }
   });
   document.getElementById('pPriceInp')?.addEventListener('input', (e) => {
     const num = parseSpacedNumber(e.target.value);
@@ -1109,10 +1154,12 @@ function openProductModal(item = null) {
 
   document.getElementById('pCustomCheck')?.addEventListener('change', (e) => {
     draft.isCustomOnly = Boolean(e.target.checked);
+    const cardWrap = document.getElementById('pCustomCardWrap');
     const priceWrap = document.getElementById('pPriceFieldWrap');
     const priceInp = document.getElementById('pPriceInp');
     const customBox = document.getElementById('pCustomConfigBox');
     const varDetails = document.getElementById('pVariantsDetails');
+    cardWrap?.classList.toggle('is-on', draft.isCustomOnly);
     if (priceWrap) priceWrap.style.display = draft.isCustomOnly ? 'none' : 'grid';
     if (priceInp) {
       if (draft.isCustomOnly) priceInp.removeAttribute('required');
@@ -1131,20 +1178,27 @@ function openProductModal(item = null) {
     const chip = e.target.closest('[data-add-cfield]');
     if (!chip) return;
     const val = chip.dataset.addCfield;
-    if (val && !draft.customFields.includes(val)) {
+    if (!val) return;
+    const existingIdx = draft.customFields.indexOf(val);
+    if (existingIdx >= 0) {
+      draft.customFields.splice(existingIdx, 1);
+    } else {
       draft.customFields.push(val);
-      renderCustomFieldsRows();
     }
+    renderCustomFieldsRows();
   });
 
   document.getElementById('pAddCustomFieldBtn')?.addEventListener('click', () => {
     draft.customFields.push('');
     renderCustomFieldsRows();
+    const inputs = document.querySelectorAll('#pCustomFieldsList [data-cfield-idx]');
+    inputs[inputs.length - 1]?.focus();
   });
 
   document.getElementById('pCustomFieldsList')?.addEventListener('input', (e) => {
     if (e.target.dataset.cfieldIdx !== undefined) {
       draft.customFields[Number(e.target.dataset.cfieldIdx)] = e.target.value;
+      syncPresetChips();
     }
   });
 
