@@ -227,14 +227,50 @@ async function apiFetch(url, options = {}) {
   return json;
 }
 
+const UPLOAD_CHUNK_SIZE = 700 * 1024; // 700 КБ — проходит даже через стандартный лимит 1 МБ в Nginx
+
+async function uploadSingleFileWithChunking(file, onProgress = null) {
+  if (file.size <= UPLOAD_CHUNK_SIZE) {
+    if (onProgress) onProgress(100, true);
+    const fd = new FormData();
+    fd.append('photos', file);
+    return await apiFetch('/api/admin/upload', { method: 'POST', body: fd });
+  }
+
+  const totalChunks = Math.ceil(file.size / UPLOAD_CHUNK_SIZE);
+  const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  let lastRes = null;
+
+  for (let idx = 0; idx < totalChunks; idx++) {
+    const start = idx * UPLOAD_CHUNK_SIZE;
+    const end = Math.min(file.size, start + UPLOAD_CHUNK_SIZE);
+    const blob = file.slice(start, end);
+    const isLast = idx === totalChunks - 1;
+    if (onProgress) {
+      const pct = Math.round(((idx + 1) / totalChunks) * 100);
+      onProgress(pct, isLast);
+    }
+
+    const fd = new FormData();
+    fd.append('uploadId', uploadId);
+    fd.append('chunkIndex', String(idx));
+    fd.append('totalChunks', String(totalChunks));
+    fd.append('originalName', file.name || 'upload.bin');
+    fd.append('mimetype', file.type || 'application/octet-stream');
+    fd.append('chunk', blob, `chunk_${idx}.part`);
+
+    lastRes = await apiFetch('/api/admin/upload-chunk', { method: 'POST', body: fd });
+  }
+  return lastRes;
+}
+
 async function uploadPhotoFile(fileInput, onUploaded) {
   const file = fileInput.files?.[0];
   if (!file) return;
-  const fd = new FormData();
-  fd.append('photo', file);
   try {
-    const res = await apiFetch('/api/admin/upload', { method: 'POST', body: fd });
-    if (res.url) {
+    showAdminToast('Загрузка и сжатие...');
+    const res = await uploadSingleFileWithChunking(file);
+    if (res?.url) {
       onUploaded(res.url);
       const item = Array.isArray(res.items) ? res.items[0] : null;
       if (item && item.originalSize > item.savedSize) {
@@ -245,6 +281,8 @@ async function uploadPhotoFile(fileInput, onUploaded) {
     }
   } catch (err) {
     showAdminToast(err.message);
+  } finally {
+    fileInput.value = '';
   }
 }
 
@@ -266,22 +304,22 @@ async function uploadMultiplePhotoFiles(fileInput, onUploadedUrls, triggerBtn = 
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
       const isVid = /^video\//i.test(f.type || '') || /\.(mp4|webm|mov|m4v|mkv|3gp)$/i.test(f.name || '');
-      if (triggerBtn) {
-        const progressText =
-          files.length > 1
-            ? `${isVid ? 'Сжатие видео' : 'Загрузка'} ${i + 1} из ${files.length}...`
-            : isVid
-              ? 'Загрузка и сжатие видео...'
-              : 'Загрузка и сжатие...';
-        triggerBtn.innerHTML = `<i data-lucide="loader-2"></i> <span>${progressText}</span>`;
-        refreshAdminIcons();
-      }
+      const prefix = files.length > 1 ? `[${i + 1}/${files.length}] ` : '';
 
-      const fd = new FormData();
-      fd.append('photos', f);
+      const updateBtn = (pct, isLast) => {
+        if (!triggerBtn) return;
+        const label = isLast
+          ? `${prefix}${isVid ? 'Сжатие видео...' : 'Сжатие фото...'}`
+          : `${prefix}Загрузка ${pct}%...`;
+        triggerBtn.innerHTML = `<i data-lucide="loader-2"></i> <span>${label}</span>`;
+        refreshAdminIcons();
+      };
+
+      updateBtn(0, f.size <= UPLOAD_CHUNK_SIZE);
+
       try {
-        const res = await apiFetch('/api/admin/upload', { method: 'POST', body: fd });
-        const urls = Array.isArray(res.urls) && res.urls.length ? res.urls : res.url ? [res.url] : [];
+        const res = await uploadSingleFileWithChunking(f, updateBtn);
+        const urls = Array.isArray(res?.urls) && res.urls.length ? res.urls : res?.url ? [res.url] : [];
         if (urls.length) {
           uploadedUrls.push(...urls);
           const items = Array.isArray(res.items) ? res.items : [];

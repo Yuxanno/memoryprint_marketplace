@@ -47,6 +47,11 @@ const storage = multer.diskStorage({
   }
 });
 
+const uploadChunk = multer({
+  storage,
+  limits: { fileSize: 5 * 1024 * 1024 }
+});
+
 const upload = multer({
   storage,
   limits: { fileSize: 100 * 1024 * 1024 },
@@ -281,6 +286,92 @@ app.post('/api/admin/upload', requireAdmin, (req, res) => {
         } catch {}
       }
       return res.status(500).json({ error: err.message || 'Ошибка сжатия и сохранения файла' });
+    }
+  });
+});
+
+// Чанковая загрузка (по ~700 КБ) — обходит лимит 1 МБ в Nginx без ошибки 413
+app.post('/api/admin/upload-chunk', requireAdmin, (req, res) => {
+  uploadChunk.single('chunk')(req, res, async (uploadErr) => {
+    if (uploadErr) {
+      return res.status(400).json({ error: uploadErr.message || 'Ошибка загрузки части файла' });
+    }
+    const chunkFile = req.file;
+    if (!chunkFile) {
+      return res.status(400).json({ error: 'Часть файла не получена' });
+    }
+
+    const rawId = String(req.body?.uploadId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const chunkIndex = Number(req.body?.chunkIndex);
+    const totalChunks = Number(req.body?.totalChunks);
+    const originalName = String(req.body?.originalName || 'upload.bin');
+    const mimetype = String(req.body?.mimetype || 'application/octet-stream');
+
+    const cleanupChunk = () => {
+      try {
+        if (chunkFile?.path && fs.existsSync(chunkFile.path)) fs.unlinkSync(chunkFile.path);
+      } catch {}
+    };
+
+    if (
+      !rawId ||
+      !Number.isInteger(chunkIndex) ||
+      !Number.isInteger(totalChunks) ||
+      chunkIndex < 0 ||
+      totalChunks < 1 ||
+      totalChunks > 300 ||
+      chunkIndex >= totalChunks
+    ) {
+      cleanupChunk();
+      return res.status(400).json({ error: 'Некорректные параметры загрузки' });
+    }
+
+    if (!mediaService.isAllowedMediaFile({ originalname: originalName, mimetype })) {
+      cleanupChunk();
+      return res.status(400).json({
+        error: 'Разрешена загрузка только фото (JPG, PNG, WebP, GIF, SVG) и видео (MP4, MOV, WebM)'
+      });
+    }
+
+    const ext = (path.extname(originalName).toLowerCase() || '.bin').replace(/[^a-z0-9.]/gi, '') || '.bin';
+    const assembledPath = path.join(mediaService.UPLOAD_TMP_DIR, `assembled_${rawId}${ext}`);
+
+    try {
+      mediaService.ensureDirs();
+      const buf = await fs.promises.readFile(chunkFile.path);
+      cleanupChunk();
+
+      if (chunkIndex === 0) {
+        await fs.promises.writeFile(assembledPath, buf);
+      } else {
+        await fs.promises.appendFile(assembledPath, buf);
+      }
+
+      if (chunkIndex < totalChunks - 1) {
+        return res.json({ ok: true, done: false, chunkIndex });
+      }
+
+      const processed = await mediaService.processUploadedFile({
+        path: assembledPath,
+        originalname: originalName,
+        mimetype
+      });
+
+      return res.json({
+        ok: true,
+        done: true,
+        url: processed.url,
+        urls: [processed.url],
+        filename: processed.filename,
+        items: [processed]
+      });
+    } catch (err) {
+      cleanupChunk();
+      try {
+        if (fs.existsSync(assembledPath)) fs.unlinkSync(assembledPath);
+      } catch {}
+      console.error('POST /api/admin/upload-chunk error:', err);
+      return res.status(500).json({ error: err.message || 'Ошибка обработки файла' });
     }
   });
 });
