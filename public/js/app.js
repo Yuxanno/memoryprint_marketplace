@@ -82,6 +82,7 @@ function clearUserSession(withToast = false) {
   state.onlyFavorites = false;
   try {
     localStorage.removeItem('mp_user_token');
+    sessionStorage.removeItem('mp_admin_token');
   } catch {}
   updateAuthUI();
   updateFavBadge();
@@ -159,6 +160,11 @@ async function restoreUserSession() {
   }
   try {
     const res = await userApiFetch('/api/auth/me');
+    if (res.adminToken) {
+      try {
+        sessionStorage.setItem('mp_admin_token', res.adminToken);
+      } catch {}
+    }
     if (res.user) {
       setUserSession(state.userToken, res.user);
     }
@@ -273,9 +279,17 @@ function navigateTo(path, options = {}) {
   if (rawPath === '/register') switchAuthTab('register');
   else if (rawPath === '/login') switchAuthTab('login');
 
-  // Если гость открыл /account -> переводим на /auth; если авторизованный открыл /auth -> на /account
+  // Если гость открыл /account -> запоминаем откуда пришёл и переводим на /auth
   if (cleanRoute === '/account' && !state.user) {
+    if (state.currentPage && state.currentPage !== '/auth' && state.currentPage !== '/account') {
+      state.postAuthReturnRoute = state.currentPage;
+    }
     return navigateTo('/auth', options);
+  }
+  if (cleanRoute === '/auth' && !state.user) {
+    if (state.currentPage && state.currentPage !== '/auth' && state.currentPage !== '/account') {
+      state.postAuthReturnRoute = state.currentPage;
+    }
   }
   if (cleanRoute === '/auth' && state.user) {
     return navigateTo('/account', options);
@@ -3471,6 +3485,9 @@ document.addEventListener('DOMContentLoaded', initApp);
 // ==================== AUTH & USER ACCOUNT DASHBOARD ====================
 function bindAuthEvents() {
   document.getElementById('headerAccountBtn')?.addEventListener('click', () => {
+    if (!state.user && state.currentPage && state.currentPage !== '/auth' && state.currentPage !== '/account') {
+      state.postAuthReturnRoute = state.currentPage;
+    }
     navigateTo(state.user ? '/account' : '/auth');
   });
 
@@ -3518,25 +3535,29 @@ function bindAuthEvents() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Неверный логин или пароль');
 
-      if (json.role === 'admin' && json.adminToken) {
+      if (json.adminToken) {
         try {
           sessionStorage.setItem('mp_admin_token', json.adminToken);
         } catch {}
-        showToast('Вход в админ-панель...');
-        window.location.href = '/admin';
-        return;
       }
 
-      setUserSession(json.token, json.user);
+      if (json.token && json.user) {
+        setUserSession(json.token, json.user);
+      }
       document.getElementById('userLoginForm')?.reset();
-      showToast(`С возвращением, ${json.user?.fullName || 'друг'}!`);
+      showToast(
+        json.user?.isAdmin
+          ? 'Вы вошли как администратор · Админ-панель доступна в профиле'
+          : `С возвращением, ${json.user?.fullName || 'друг'}!`
+      );
 
       const pendingAction = state.postAuthAction;
-      const returnRoute = state.postAuthReturnRoute || '/account';
+      const returnRoute =
+        state.postAuthReturnRoute && state.postAuthReturnRoute !== '/auth' ? state.postAuthReturnRoute : '/';
       state.postAuthAction = null;
       state.postAuthReturnRoute = '/';
 
-      navigateTo(pendingAction ? returnRoute : '/account');
+      navigateTo(returnRoute);
       if (typeof pendingAction === 'function') {
         setTimeout(() => pendingAction(), 80);
       }
@@ -3581,11 +3602,12 @@ function bindAuthEvents() {
       showToast(`Добро пожаловать, ${json.user?.fullName || ''}!`);
 
       const pendingAction = state.postAuthAction;
-      const returnRoute = state.postAuthReturnRoute || '/account';
+      const returnRoute =
+        state.postAuthReturnRoute && state.postAuthReturnRoute !== '/auth' ? state.postAuthReturnRoute : '/';
       state.postAuthAction = null;
       state.postAuthReturnRoute = '/';
 
-      navigateTo(pendingAction ? returnRoute : '/account');
+      navigateTo(returnRoute);
       if (typeof pendingAction === 'function') {
         setTimeout(() => pendingAction(), 80);
       }
@@ -3631,7 +3653,7 @@ function renderAccountPage(isLoadingOrders = false) {
   const favProducts = (state.products || []).filter((p) => state.favorites.includes(String(p._id)));
 
   const statusMeta = {
-    new: { label: 'Новый (можно отменить)', cls: 'st-new' },
+    new: { label: 'Новый', cls: 'st-new' },
     processing: { label: 'В работе', cls: 'st-processing' },
     shipped: { label: 'Отправлен', cls: 'st-shipped' },
     completed: { label: 'Выполнен', cls: 'st-completed' },
@@ -3639,19 +3661,25 @@ function renderAccountPage(isLoadingOrders = false) {
   };
 
   const tgUser = (state.settings.telegram || 'memoryprint_uz').replace(/^@/, '');
+  const tabTitles = {
+    orders: 'Мои заказы',
+    favorites: 'Избранное',
+    profile: 'Личные данные',
+    security: 'Безопасность'
+  };
 
   let bodyHtml = '';
 
   if (state.accountTab === 'orders') {
     if (isLoadingOrders) {
-      bodyHtml = `<div class="acc-empty-box"><i data-lucide="loader-2"></i><strong>Загружаем ваши заказы...</strong></div>`;
+      bodyHtml = `<div class="acc-empty-box"><i data-lucide="loader-2"></i><strong>Загружаем заказы...</strong></div>`;
     } else if (orders.length === 0) {
       bodyHtml = `
         <div class="acc-empty-box">
           <i data-lucide="shopping-bag"></i>
-          <strong>У вас пока нет заказов</strong>
-          <span>Выберите фотоподарки, полиграфию или индивидуальный набор в каталоге.</span>
-          <button type="button" class="btn-primary" data-route="/catalog" style="margin-top:4px;">Перейти в каталог</button>
+          <strong>Заказов пока нет</strong>
+          <span>Оформленные заказы и индивидуальные заявки появятся здесь.</span>
+          <button type="button" class="btn-primary" data-route="/catalog" style="margin-top:6px;">Открыть каталог</button>
         </div>`;
     } else {
       bodyHtml = `
@@ -3663,7 +3691,6 @@ function renderAccountPage(isLoadingOrders = false) {
                 ? new Date(ord.createdAt).toLocaleString('ru-RU', {
                     day: '2-digit',
                     month: 'short',
-                    year: 'numeric',
                     hour: '2-digit',
                     minute: '2-digit'
                   })
@@ -3678,8 +3705,8 @@ function renderAccountPage(isLoadingOrders = false) {
               return `
                 <article class="acc-order-card">
                   <div class="acc-order-top">
-                    <div>
-                      <span class="acc-order-num">Заказ ${escapeHtml(ord.orderNumber)}</span>
+                    <div class="acc-order-id-wrap">
+                      <span class="acc-order-num">${escapeHtml(ord.orderNumber)}</span>
                       <span class="acc-order-date">${escapeHtml(dateStr)}</span>
                     </div>
                     <span class="acc-status-badge ${st.cls}">${st.label}</span>
@@ -3711,7 +3738,7 @@ function renderAccountPage(isLoadingOrders = false) {
                       ${
                         canCancel
                           ? `<button type="button" class="acc-btn-cancel" data-acc-cancel="${escapeHtml(ord._id)}">
-                              <i data-lucide="x-circle"></i> Отменить заказ
+                              <i data-lucide="x"></i> Отменить
                             </button>`
                           : ''
                       }
@@ -3723,7 +3750,7 @@ function renderAccountPage(isLoadingOrders = false) {
                           : ''
                       }
                       <a href="${escapeHtml(tgOrderUrl)}" target="_blank" rel="noopener" class="acc-btn-soft">
-                        <i data-lucide="send"></i> Написать по заказу
+                        <i data-lucide="send"></i> Telegram
                       </a>
                     </div>
                   </div>
@@ -3737,119 +3764,150 @@ function renderAccountPage(isLoadingOrders = false) {
       bodyHtml = `
         <div class="acc-empty-box">
           <i data-lucide="heart"></i>
-          <strong>Избранное пока пусто</strong>
-          <span>Нажимайте на сердечко на карточках, чтобы сохранить понравившиеся товары.</span>
-          <button type="button" class="btn-primary" data-route="/catalog" style="margin-top:4px;">Открыть каталог</button>
+          <strong>Избранное пусто</strong>
+          <span>Сохраняйте понравившиеся товары сердечком в каталоге.</span>
+          <button type="button" class="btn-primary" data-route="/catalog" style="margin-top:6px;">Перейти в каталог</button>
         </div>`;
     } else {
       bodyHtml = `<div class="products-grid">${favProducts.map((p) => buildProductCardHtml(p, 'acc')).join('')}</div>`;
     }
+  } else if (state.accountTab === 'security') {
+    bodyHtml = `
+      <form id="accPasswordForm" class="acc-clean-form">
+        <div class="auth-field">
+          <label for="accCurPwd">Текущий пароль</label>
+          <div class="auth-input-wrap">
+            <i data-lucide="lock"></i>
+            <input type="password" id="accCurPwd" required placeholder="Введите текущий пароль" />
+          </div>
+        </div>
+        <div class="auth-field">
+          <label for="accNewPwd">Новый пароль (мин. 6 символов)</label>
+          <div class="auth-input-wrap">
+            <i data-lucide="key-round"></i>
+            <input type="password" id="accNewPwd" required minlength="6" placeholder="Придумайте новый пароль" />
+          </div>
+        </div>
+        <button type="submit" class="btn-primary acc-save-btn">
+          <i data-lucide="check"></i> Обновить пароль
+        </button>
+      </form>`;
   } else {
     bodyHtml = `
-      <div class="acc-profile-grid">
-        <form id="accProfileForm" class="acc-panel">
-          <h2><i data-lucide="user-pen"></i> Личные данные</h2>
+      <form id="accProfileForm" class="acc-clean-form">
+        <div class="auth-grid-2">
           <div class="auth-field">
-            <label for="accProfName">Имя *</label>
+            <label for="accProfName">Имя</label>
             <div class="auth-input-wrap">
               <i data-lucide="user"></i>
               <input type="text" id="accProfName" required value="${escapeHtml(u.fullName)}" />
             </div>
           </div>
           <div class="auth-field">
-            <label for="accProfPhone">Номер телефона *</label>
+            <label for="accProfPhone">Телефон</label>
             <div class="auth-input-wrap">
               <i data-lucide="phone"></i>
               <input type="tel" id="accProfPhone" required value="${escapeHtml(u.phone)}" />
             </div>
           </div>
-          <div class="auth-grid-2">
-            <div class="auth-field">
-              <label for="accProfTg">Telegram</label>
-              <div class="auth-input-wrap">
-                <i data-lucide="send"></i>
-                <input type="text" id="accProfTg" value="${escapeHtml(u.telegram || '')}" placeholder="@username" />
-              </div>
-            </div>
-            <div class="auth-field">
-              <label for="accProfCity">Город</label>
-              <div class="auth-input-wrap">
-                <i data-lucide="map-pin"></i>
-                <input type="text" id="accProfCity" value="${escapeHtml(u.city || 'г. Бухара')}" />
-              </div>
+        </div>
+        <div class="auth-grid-2">
+          <div class="auth-field">
+            <label for="accProfTg">Telegram</label>
+            <div class="auth-input-wrap">
+              <i data-lucide="send"></i>
+              <input type="text" id="accProfTg" value="${escapeHtml(u.telegram || '')}" placeholder="@username" />
             </div>
           </div>
           <div class="auth-field">
-            <label for="accProfAddress">Адрес доставки (необязательно)</label>
+            <label for="accProfCity">Город</label>
             <div class="auth-input-wrap">
-              <i data-lucide="home"></i>
-              <input type="text" id="accProfAddress" value="${escapeHtml(u.address || '')}" placeholder="Улица, дом, ориентир" />
+              <i data-lucide="map-pin"></i>
+              <input type="text" id="accProfCity" value="${escapeHtml(u.city || 'г. Бухара')}" />
             </div>
           </div>
-          <button type="submit" class="btn-primary auth-submit-btn">
-            <i data-lucide="save"></i> Сохранить данные
-          </button>
-        </form>
-
-        <form id="accPasswordForm" class="acc-panel">
-          <h2><i data-lucide="shield-check"></i> Смена пароля</h2>
-          <div class="auth-field">
-            <label for="accCurPwd">Текущий пароль *</label>
-            <div class="auth-input-wrap">
-              <i data-lucide="lock"></i>
-              <input type="password" id="accCurPwd" required placeholder="Введите текущий пароль" />
-            </div>
+        </div>
+        <div class="auth-field">
+          <label for="accProfAddress">Адрес доставки</label>
+          <div class="auth-input-wrap">
+            <i data-lucide="home"></i>
+            <input type="text" id="accProfAddress" value="${escapeHtml(u.address || '')}" placeholder="Улица, дом, ориентир" />
           </div>
-          <div class="auth-field">
-            <label for="accNewPwd">Новый пароль (мин. 6 символов) *</label>
-            <div class="auth-input-wrap">
-              <i data-lucide="key-round"></i>
-              <input type="password" id="accNewPwd" required minlength="6" placeholder="Придумайте новый пароль" />
-            </div>
-          </div>
-          <button type="submit" class="btn-primary auth-submit-btn">
-            <i data-lucide="check"></i> Обновить пароль
-          </button>
-        </form>
-      </div>`;
+        </div>
+        <button type="submit" class="btn-primary acc-save-btn">
+          <i data-lucide="save"></i> Сохранить изменения
+        </button>
+      </form>`;
   }
 
   root.innerHTML = `
-    <div class="acc-hero-card">
-      <div class="acc-user-left">
-        <div class="acc-avatar">${escapeHtml(initials)}</div>
-        <div class="acc-user-info">
-          <h1>${escapeHtml(u.fullName)}</h1>
-          <div class="acc-user-meta">
+    <div class="acc-shell">
+      <aside class="acc-sidebar">
+        <div class="acc-profile-mini">
+          <div class="acc-avatar">${escapeHtml(initials)}</div>
+          <div class="acc-profile-copy">
+            <h1>${escapeHtml(u.fullName)}</h1>
             <span>${escapeHtml(u.phone)}</span>
-            ${u.city ? `<span>· ${escapeHtml(u.city)}</span>` : ''}
-            ${u.telegram ? `<span>· ${escapeHtml(u.telegram)}</span>` : ''}
           </div>
         </div>
-      </div>
 
-      <div class="acc-hero-right">
-        <div class="acc-stat-pill"><i data-lucide="shopping-bag"></i> Заказов: ${orders.length}</div>
-        <div class="acc-stat-pill"><i data-lucide="heart"></i> Избранное: ${favProducts.length}</div>
-        <button type="button" class="acc-logout-btn" id="accLogoutBtn">
-          <i data-lucide="log-out"></i> Выйти
+        <div class="acc-kpi-row">
+          <div class="acc-kpi-box">
+            <strong>${orders.length}</strong>
+            <span>Заказов</span>
+          </div>
+          <div class="acc-kpi-box">
+            <strong>${favProducts.length}</strong>
+            <span>Избранное</span>
+          </div>
+        </div>
+
+        ${
+          u.isAdmin
+            ? `<a href="/admin" class="acc-admin-cta">
+                <span class="acc-admin-cta-l">
+                  <i data-lucide="layout-dashboard"></i>
+                  <span>Админ-панель</span>
+                </span>
+                <i data-lucide="arrow-up-right"></i>
+              </a>`
+            : ''
+        }
+
+        <nav class="acc-nav">
+          <button type="button" class="acc-nav-item ${state.accountTab === 'orders' ? 'active' : ''}" data-acc-tab="orders">
+            <i data-lucide="package"></i>
+            <span>Мои заказы</span>
+            ${orders.length ? `<em class="acc-nav-cnt">${orders.length}</em>` : ''}
+          </button>
+          <button type="button" class="acc-nav-item ${state.accountTab === 'favorites' ? 'active' : ''}" data-acc-tab="favorites">
+            <i data-lucide="heart"></i>
+            <span>Избранное</span>
+            ${favProducts.length ? `<em class="acc-nav-cnt">${favProducts.length}</em>` : ''}
+          </button>
+          <button type="button" class="acc-nav-item ${state.accountTab === 'profile' ? 'active' : ''}" data-acc-tab="profile">
+            <i data-lucide="user-pen"></i>
+            <span>Личные данные</span>
+          </button>
+          <button type="button" class="acc-nav-item ${state.accountTab === 'security' ? 'active' : ''}" data-acc-tab="security">
+            <i data-lucide="shield-check"></i>
+            <span>Безопасность</span>
+          </button>
+        </nav>
+
+        <button type="button" class="acc-signout-link" id="accLogoutBtn">
+          <i data-lucide="log-out"></i>
+          <span>Выйти из аккаунта</span>
         </button>
+      </aside>
+
+      <div class="acc-content">
+        <div class="acc-content-head">
+          <h2>${escapeHtml(tabTitles[state.accountTab] || 'Мои заказы')}</h2>
+        </div>
+        ${bodyHtml}
       </div>
     </div>
-
-    <div class="acc-tabs">
-      <button type="button" class="acc-tab-btn ${state.accountTab === 'orders' ? 'active' : ''}" data-acc-tab="orders">
-        <i data-lucide="package"></i> Мои заказы (${orders.length})
-      </button>
-      <button type="button" class="acc-tab-btn ${state.accountTab === 'favorites' ? 'active' : ''}" data-acc-tab="favorites">
-        <i data-lucide="heart"></i> Избранное (${favProducts.length})
-      </button>
-      <button type="button" class="acc-tab-btn ${state.accountTab === 'profile' ? 'active' : ''}" data-acc-tab="profile">
-        <i data-lucide="settings"></i> Профиль и данные
-      </button>
-    </div>
-
-    ${bodyHtml}
   `;
 
   refreshIcons();

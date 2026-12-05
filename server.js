@@ -244,6 +244,7 @@ function verifyUserToken(token) {
 
 function publicUserDto(u) {
   if (!u) return null;
+  const isAdmin = String(u.login || '').toLowerCase() === ADMIN_LOGIN.toLowerCase();
   return {
     id: String(u._id),
     fullName: u.fullName || '',
@@ -252,6 +253,7 @@ function publicUserDto(u) {
     city: u.city || 'г. Бухара',
     address: u.address || '',
     favorites: Array.isArray(u.favorites) ? u.favorites : [],
+    isAdmin,
     createdAt: u.createdAt
   };
 }
@@ -339,10 +341,33 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(400).json({ error: 'Введите телефон (или логин) и пароль' });
     }
 
-    // Вход в админ-панель через единую форму входа
+    // Вход через аккаунт администратора: выдаём и user-сессию (с доступом к профилю), и adminToken
     if (cleanId.toLowerCase() === ADMIN_LOGIN.toLowerCase() && cleanPassword === ADMIN_PASSWORD) {
+      const adminLoginLower = ADMIN_LOGIN.toLowerCase();
+      let adminUser = await User.findOne({ login: adminLoginLower }).lean();
+      if (!adminUser) {
+        const created = await User.create({
+          fullName: 'Администратор',
+          phone: '+998 (93) 000-53-38',
+          phoneDigits: `admin_${adminLoginLower}`,
+          login: adminLoginLower,
+          telegram: '@memoryprint_uz',
+          city: 'г. Бухара',
+          passwordHash: hashPassword(ADMIN_PASSWORD),
+          favorites: []
+        });
+        adminUser = created.toObject();
+      }
       const adminToken = signAdminToken(ADMIN_LOGIN);
-      return res.json({ ok: true, role: 'admin', adminToken, login: ADMIN_LOGIN });
+      const token = signUserToken(adminUser._id);
+      return res.json({
+        ok: true,
+        role: 'admin',
+        token,
+        adminToken,
+        login: ADMIN_LOGIN,
+        user: publicUserDto(adminUser)
+      });
     }
 
     const phoneDigits = normalizePhoneDigits(cleanId);
@@ -365,7 +390,9 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 app.get('/api/auth/me', requireUser, (req, res) => {
-  res.json({ ok: true, user: publicUserDto(req.user) });
+  const dto = publicUserDto(req.user);
+  const adminToken = dto?.isAdmin ? signAdminToken(ADMIN_LOGIN) : undefined;
+  res.json({ ok: true, user: dto, ...(adminToken ? { adminToken } : {}) });
 });
 
 app.put('/api/account/profile', requireUser, async (req, res) => {

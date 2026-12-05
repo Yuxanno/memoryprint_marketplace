@@ -18,6 +18,7 @@
 <body>
   <!-- ЭКРАН ВХОДА (ТОЛЬКО ДЛЯ ПЕРСОНАЛА) -->
   <div class="login-screen" id="loginScreen">
+  <script>try{if(sessionStorage.getItem('mp_admin_token'))document.getElementById('loginScreen').style.display='none';}catch(e){}</script>
     <div class="login-ambient" aria-hidden="true"></div>
     <div class="login-card">
       <div class="login-top-badge">

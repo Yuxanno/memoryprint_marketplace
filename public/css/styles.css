@@ -3174,7 +3174,7 @@ textarea {
   .header-actions { gap: 6px; }
   .icon-action-btn, .mobile-menu-btn { width: 35px; height: 35px; border-radius: 11px; }
   .cart-btn .cart-label-text { display: none; }
-  .cart-btn { padding: 7px 10px; border-radius: 11px; gap: 5px; }
+  .cart-btn { display: none !important; }
 
   .floating-socials { display: none; }
   .mobile-tabbar { display: grid; }
