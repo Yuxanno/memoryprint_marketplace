@@ -17,14 +17,16 @@ const store = require('./models/db');
 const { Product, User, Order } = require('./models/schemas');
 const telegramBot = require('./services/telegramBot');
 const mediaService = require('./services/mediaService');
+const seoService = require('./services/seoService');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const SITE_URL = String(process.env.SITE_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
 const CANONICAL_ORIGIN = /^https?:\/\/(?!localhost|127\.0\.0\.1|\d+\.\d+\.\d+\.\d+)/i.test(SITE_URL)
-  ? SITE_URL
+  ? SITE_URL.replace(/^http:\/\/memoryprint\.uz$/i, 'https://memoryprint.uz')
   : 'https://memoryprint.uz';
+const CANONICAL_HOST = new URL(CANONICAL_ORIGIN).hostname;
 
 const ADMIN_LOGIN = process.env.ADMIN_LOGIN || 'admin';
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'memoryprint2026';
@@ -80,7 +82,42 @@ app.use('/vendor/confetti', express.static(path.join(__dirname, 'node_modules', 
 app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
 app.use('/catalog', express.static(path.join(__dirname, 'public', 'catalog'), { maxAge: '7d' }));
 
-// SEO: robots.txt & динамический sitemap.xml для Google и Яндекс
+// SEO: единое зеркало (редирект с www. на основной домен) и склейка дублей со слэшем в конце
+app.use((req, res, next) => {
+  const hostHeader = String(req.headers.host || '').split(':')[0].toLowerCase();
+  if (hostHeader === `www.${CANONICAL_HOST}`) {
+    return res.redirect(301, `${CANONICAL_ORIGIN}${req.originalUrl}`);
+  }
+  if (
+    (req.method === 'GET' || req.method === 'HEAD') &&
+    req.path.length > 1 &&
+    req.path.endsWith('/') &&
+    !req.path.startsWith('/admin') &&
+    !req.path.startsWith('/uploads/') &&
+    !req.path.startsWith('/vendor/') &&
+    !req.path.startsWith('/api/')
+  ) {
+    const query = req.url.slice(req.path.length);
+    return res.redirect(301, req.path.replace(/\/+$/, '') + query);
+  }
+  next();
+});
+
+// Авто-сброс SEO-кэша при любых изменениях в админ-панели
+app.use('/api/admin', (req, res, next) => {
+  if (req.method !== 'GET') {
+    res.on('finish', () => seoService.invalidateSeoCache());
+  }
+  next();
+});
+
+// Запрещаем индексацию технических JSON API
+app.use('/api', (_req, res, next) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  next();
+});
+
+// SEO: robots.txt, подтверждение Google Search Console & динамический sitemap.xml с картинками
 app.get('/robots.txt', (_req, res) => {
   res.type('text/plain; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=3600');
@@ -91,7 +128,12 @@ app.get('/robots.txt', (_req, res) => {
       'Disallow: /admin',
       'Disallow: /admin/',
       'Disallow: /api/',
+      'Disallow: /auth',
+      'Disallow: /login',
+      'Disallow: /register',
+      'Disallow: /account',
       '',
+      `Host: ${CANONICAL_HOST}`,
       `Sitemap: ${CANONICAL_ORIGIN}/sitemap.xml`
     ].join('\n')
   );
@@ -99,63 +141,40 @@ app.get('/robots.txt', (_req, res) => {
 
 app.get('/sitemap.xml', async (_req, res) => {
   try {
-    const products = await Product.find({ active: { $ne: false } })
-      .select('_id updatedAt createdAt')
-      .sort({ order: 1, updatedAt: -1 })
-      .lean();
-
-    const today = new Date().toISOString().split('T')[0];
-    const staticUrls = [
-      { loc: `${CANONICAL_ORIGIN}/`, lastmod: today, changefreq: 'daily', priority: '1.0' },
-      { loc: `${CANONICAL_ORIGIN}/catalog`, lastmod: today, changefreq: 'daily', priority: '0.9' },
-      { loc: `${CANONICAL_ORIGIN}/prices`, lastmod: today, changefreq: 'weekly', priority: '0.9' },
-      { loc: `${CANONICAL_ORIGIN}/contacts`, lastmod: today, changefreq: 'monthly', priority: '0.7' }
-    ];
-
-    const productUrls = products.map((p) => {
-      const dt = p.updatedAt || p.createdAt || new Date();
-      return {
-        loc: `${CANONICAL_ORIGIN}/product/${encodeURIComponent(String(p._id))}`,
-        lastmod: new Date(dt).toISOString().split('T')[0],
-        changefreq: 'weekly',
-        priority: '0.8'
-      };
-    });
-
-    const xmlItems = [...staticUrls, ...productUrls]
-      .map(
-        (u) =>
-          `  <url>\n` +
-          `    <loc>${u.loc}</loc>\n` +
-          `    <lastmod>${u.lastmod}</lastmod>\n` +
-          `    <changefreq>${u.changefreq}</changefreq>\n` +
-          `    <priority>${u.priority}</priority>\n` +
-          `  </url>`
-      )
-      .join('\n');
-
-    const xml =
-      `<?xml version="1.0" encoding="UTF-8"?>\n` +
-      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
-      `${xmlItems}\n` +
-      `</urlset>\n`;
-
-    res.type('application/xml; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=1800');
-    res.send(xml);
+    await seoService.renderSitemapXml(res, CANONICAL_ORIGIN);
   } catch (err) {
     console.error('GET /sitemap.xml error:', err);
     res.status(500).type('text/plain').send('Error generating sitemap');
   }
 });
 
-// Dedicated clean page routes (placed before static so /catalog serves the Catalog page while /catalog/*.jpg serves images)
-app.get(['/', '/catalog', '/pdf', '/prices', '/delivery', '/contacts', '/product/:id', '/auth', '/login', '/register', '/account'], (_req, res) => {
-  res.setHeader('Cache-Control', 'no-cache');
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+// 301-склейка технических и дублирующих адресов
+app.get('/index.html', (_req, res) => res.redirect(301, '/'));
+app.get('/admin.html', (_req, res) => res.redirect(301, '/admin'));
+app.get('/contacts', (_req, res) => res.redirect(301, '/delivery'));
+app.get('/pdf', (_req, res) => res.redirect(301, '/catalog/pdf-format'));
+
+// Посадочные страницы с серверной SEO-разметкой, уникальными Title/Description/Canonical и Schema.org
+app.get('/', (req, res) => seoService.renderPage(req, res, CANONICAL_ORIGIN, 'home'));
+app.get('/catalog', (req, res) => seoService.renderPage(req, res, CANONICAL_ORIGIN, 'catalog'));
+app.get('/catalog/:categorySlug', (req, res) =>
+  seoService.renderPage(req, res, CANONICAL_ORIGIN, 'category', { categorySlug: req.params.categorySlug })
+);
+app.get('/prices', (req, res) => seoService.renderPage(req, res, CANONICAL_ORIGIN, 'prices'));
+app.get('/delivery', (req, res) => seoService.renderPage(req, res, CANONICAL_ORIGIN, 'delivery'));
+app.get('/product/:id', (req, res) =>
+  seoService.renderPage(req, res, CANONICAL_ORIGIN, 'product', { productId: req.params.id })
+);
+app.get(['/auth', '/login', '/register'], (req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  return seoService.renderPage(req, res, CANONICAL_ORIGIN, 'auth');
+});
+app.get('/account', (req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  return seoService.renderPage(req, res, CANONICAL_ORIGIN, 'account');
 });
 
-app.use(express.static(path.join(__dirname, 'public'), { redirect: false, maxAge: '1h' }));
+app.use(express.static(path.join(__dirname, 'public'), { index: false, redirect: false, maxAge: '1h' }));
 
 // ==================== SIMPLE SIGNED TOKEN AUTH ====================
 function signAdminToken(login) {
@@ -914,6 +933,7 @@ app.put('/api/admin/settings', requireAdmin, async (req, res) => {
 
 app.get(['/admin', '/admin/', '/admin/*'], (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
 });
 
@@ -921,7 +941,8 @@ app.get('*', (req, res) => {
   if (req.path.startsWith('/api/')) {
     return res.status(404).json({ error: 'API маршрут не найден' });
   }
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  return seoService.renderPage(req, res, CANONICAL_ORIGIN, 'not_found');
 });
 
 async function start() {

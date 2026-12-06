@@ -213,16 +213,158 @@ function showToast(msg) {
   el._timer = setTimeout(() => el.classList.remove('show'), 2300);
 }
 
-// ==================== MULTI-PAGE ROUTER ====================
+// ==================== MULTI-PAGE ROUTER & CLIENT SEO SYNC ====================
+const SEO_ORIGIN = 'https://memoryprint.uz';
+
+const CATEGORY_SLUG_ALIASES = {
+  'vizitki-i-flaery': 'vizitki-i-poligrafiya',
+  'vizitki-i-poligrafiya': 'vizitki-i-flaery',
+  'polaroidy-i-fotomagnity': 'fotoproduktsiya',
+  fotoproduktsiya: 'polaroidy-i-fotomagnity',
+  'podarochnye-korobki-i-otkrytki': 'podarochnye-boksy',
+  'podarochnye-boksy': 'podarochnye-korobki-i-otkrytki',
+  'igry-i-obuchayushchie-materialy': 'razvivayushchie-igry',
+  'razvivayushchie-igry': 'igry-i-obuchayushchie-materialy'
+};
+
+function resolveCategorySlug(rawSlug) {
+  const s = String(rawSlug || '').trim();
+  if (!s || s === 'all') return 'all';
+  if (!Array.isArray(state.categories) || state.categories.length === 0) return s;
+  if (state.categories.some((c) => c.slug === s)) return s;
+  const alt = CATEGORY_SLUG_ALIASES[s];
+  if (alt && state.categories.some((c) => c.slug === alt)) return alt;
+  return s;
+}
+
+function isKnownAppRoute(pathname) {
+  const p = String(pathname || '/').replace(/\/+$/, '') || '/';
+  if (
+    p === '/' ||
+    p === '/catalog' ||
+    p === '/pdf' ||
+    p === '/prices' ||
+    p === '/delivery' ||
+    p === '/contacts' ||
+    p === '/auth' ||
+    p === '/login' ||
+    p === '/register' ||
+    p === '/account'
+  ) {
+    return true;
+  }
+  if (/^\/catalog\/[^/]+$/i.test(p)) return true;
+  if (/^\/product\/[^/]+$/i.test(p)) return true;
+  return false;
+}
+
 function normalizeRoute(pathname) {
   const p = String(pathname || '/').replace(/\/+$/, '') || '/';
   if (/^\/product\/[^/]+$/i.test(p)) return p;
-  if (p === '/catalog' || p === '/pdf') return '/catalog';
+  if (p === '/pdf') return '/catalog/pdf-format';
+  const catMatch = /^\/catalog\/([^/]+)$/i.exec(p);
+  if (catMatch) {
+    const resolved = resolveCategorySlug(decodeURIComponent(catMatch[1]));
+    return resolved === 'all' ? '/catalog' : `/catalog/${encodeURIComponent(resolved)}`;
+  }
+  if (p === '/catalog') return '/catalog';
   if (p === '/prices') return '/prices';
   if (p === '/delivery' || p === '/contacts') return '/delivery';
   if (p === '/auth' || p === '/login' || p === '/register') return '/auth';
   if (p === '/account') return '/account';
   return '/';
+}
+
+function setMetaContent(selector, attrName, value) {
+  const el = document.querySelector(selector);
+  if (el && value) el.setAttribute(attrName, value);
+}
+
+function syncPageSeoMeta(route = state.currentPage) {
+  const clean = String(route || '/');
+  const defaultImg = `${SEO_ORIGIN}/photo_2026-11-28_20-19-20.jpg`;
+  let title = 'Memory Print — Типография и студия фотоподарков в Бухаре | Печать от 1 шт.';
+  let desc =
+    'Memory Print (г. Бухара) — современная онлайн-типография и студия фотоподарков с доставкой по всему Узбекистану. Печать фотокниг, фото Polaroid, визиток, подарочных боксов, стикеров, календарей и PDF-игр за 1 день.';
+  let robots = 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
+  let canonical = `${SEO_ORIGIN}/`;
+  let ogImg = defaultImg;
+
+  const catMatch = /^\/catalog\/([^/]+)$/i.exec(clean);
+  const prodMatch = /^\/product\/([^/]+)$/i.exec(clean);
+
+  const catH1 = document.getElementById('catalogPageH1');
+  if (catH1) {
+    if (catMatch) {
+      const slug = resolveCategorySlug(decodeURIComponent(catMatch[1]));
+      const catObj = state.categories.find((c) => c.slug === slug);
+      catH1.textContent = catObj ? catObj.name : 'Каталог полиграфии и фотоподарков';
+    } else {
+      catH1.textContent = 'Каталог полиграфии и фотоподарков';
+    }
+  }
+
+  if (clean === '/catalog') {
+    canonical = `${SEO_ORIGIN}/catalog`;
+    title = 'Каталог фотоподарков и полиграфии — заказать в Бухаре | Memory Print';
+    desc =
+      'Полный каталог студии Memory Print: фотокниги, фото Polaroid, подарочные боксы с лентой, визитки, флаеры, стикеры, календари, развивающие игры и PDF-файлы. Доставка по Бухаре и Узбекистану.';
+  } else if (catMatch) {
+    const slug = resolveCategorySlug(decodeURIComponent(catMatch[1]));
+    const catObj = state.categories.find((c) => c.slug === slug);
+    canonical = `${SEO_ORIGIN}/catalog/${encodeURIComponent(slug)}`;
+    if (catObj) {
+      title = `${catObj.name} в Бухаре — заказать с доставкой по Узбекистану | Memory Print`;
+      desc = catObj.description
+        ? `${catObj.name}: ${catObj.description}. Индивидуальный макет за 1 день от студии Memory Print (Бухара).`
+        : `${catObj.name} на заказ от 1 штуки в студии Memory Print (г. Бухара) с доставкой по Узбекистану.`;
+    }
+  } else if (clean === '/prices') {
+    canonical = `${SEO_ORIGIN}/prices`;
+    title = 'Прайс-лист и цены на печать фото, фотокниг и полиграфии в Бухаре | Memory Print';
+    desc =
+      'Актуальные цены типографии Memory Print в Бухаре: печать фото 10×15 и Polaroid от 4 000 сум, визитки от 700 сум, фотокниги от 60 000 сум, подарочные боксы, стикеры, календари и PDF-материалы.';
+  } else if (clean === '/delivery') {
+    canonical = `${SEO_ORIGIN}/delivery`;
+    title = 'Контакты и доставка по Бухаре и Узбекистану — студия Memory Print (@memoryprint_uz)';
+    desc =
+      'Свяжитесь со студией Memory Print в Бухаре: Telegram @memoryprint_uz, телефон и WhatsApp +998 93 000 53 38. Ежедневно с 09:00 до 20:00. Быстрая доставка по всем регионам РУз.';
+  } else if (prodMatch) {
+    const idOrSlug = decodeURIComponent(prodMatch[1]);
+    const p = state.products.find(
+      (x) => String(x._id) === String(idOrSlug) || String(x.slug) === String(idOrSlug)
+    );
+    if (p) {
+      const pid = String(p._id);
+      const priceText = p.priceLabel || (Number(p.price) > 0 ? formatPrice(p.price) : 'по запросу');
+      const photos = getProductPhotos(p).filter((u) => !isVideoUrl(u));
+      canonical = `${SEO_ORIGIN}/product/${encodeURIComponent(pid)}`;
+      title = `${p.title} — купить в Бухаре (${priceText}) | Memory Print`;
+      desc = `${p.title} (${priceText}). ${p.description || 'Индивидуальный дизайн за 1 день.'} Заказать в студии Memory Print в Бухаре с доставкой по Узбекистану.`;
+      if (photos[0]) {
+        ogImg = /^https?:\/\//i.test(photos[0]) ? photos[0] : `${SEO_ORIGIN}${photos[0].startsWith('/') ? '' : '/'}${photos[0]}`;
+      }
+    } else if (state.products.length > 0) {
+      robots = 'noindex, nofollow';
+      title = 'Товар не найден — Memory Print';
+    }
+  } else if (clean === '/auth' || clean === '/account') {
+    robots = 'noindex, nofollow';
+    canonical = `${SEO_ORIGIN}${clean}`;
+    title = clean === '/account' ? 'Личный кабинет — Memory Print' : 'Вход и регистрация — Memory Print';
+  }
+
+  document.title = title;
+  setMetaContent('meta[name="description"]', 'content', desc);
+  setMetaContent('meta[name="robots"]', 'content', robots);
+  setMetaContent('link[rel="canonical"]', 'href', canonical);
+  setMetaContent('meta[property="og:title"]', 'content', title);
+  setMetaContent('meta[property="og:description"]', 'content', desc);
+  setMetaContent('meta[property="og:url"]', 'content', canonical);
+  setMetaContent('meta[property="og:image"]', 'content', ogImg);
+  setMetaContent('meta[name="twitter:title"]', 'content', title);
+  setMetaContent('meta[name="twitter:description"]', 'content', desc);
+  setMetaContent('meta[name="twitter:image"]', 'content', ogImg);
 }
 
 function openUzumCatalogModal() {
@@ -255,24 +397,32 @@ function toggleUzumCatalogModal() {
 
 function syncMobileTabbarHighlight() {
   const cleanRoute = state.currentPage;
+  const isCatalogRoute = cleanRoute === '/catalog' || /^\/catalog\/[^/]+$/i.test(cleanRoute);
   document.querySelectorAll('[data-route]').forEach((link) => {
-    const isMatch = link.dataset.route === cleanRoute && !state.uzumModalOpen;
+    const linkMatches =
+      link.dataset.route === cleanRoute || (link.dataset.route === '/catalog' && isCatalogRoute);
+    const isMatch = linkMatches && !state.uzumModalOpen;
     if (link.classList.contains('nav-link')) {
-      link.classList.toggle('active', link.dataset.route === cleanRoute);
+      link.classList.toggle('active', linkMatches);
     } else if (link.classList.contains('tabbar-item') || link.classList.contains('mobile-nav-item')) {
       link.classList.toggle('active', isMatch);
     }
   });
   const catTabBtn = document.getElementById('mobileTabCatalogBtn');
   if (catTabBtn) {
-    catTabBtn.classList.toggle('active', state.uzumModalOpen || cleanRoute === '/catalog');
+    catTabBtn.classList.toggle('active', state.uzumModalOpen || isCatalogRoute);
   }
 }
 
 function navigateTo(path, options = {}) {
   const rawPath = String(path || '/').replace(/\/+$/, '') || '/';
   if (rawPath === '/pdf') {
-    state.activeCategory = 'pdf-format';
+    state.activeCategory = resolveCategorySlug('pdf-format');
+    state.onlyFavorites = false;
+  }
+  const catRouteMatch = /^\/catalog\/([^/]+)$/i.exec(rawPath);
+  if (catRouteMatch) {
+    state.activeCategory = resolveCategorySlug(decodeURIComponent(catRouteMatch[1]));
     state.onlyFavorites = false;
   }
   const cleanRoute = normalizeRoute(path);
@@ -306,6 +456,7 @@ function navigateTo(path, options = {}) {
   }
 
   const prodMatch = /^\/product\/([^/]+)$/i.exec(cleanRoute);
+  const isCatSubroute = /^\/catalog\/([^/]+)$/i.exec(cleanRoute);
   const pageMap = {
     '/': 'page-home',
     '/catalog': 'page-catalog',
@@ -314,7 +465,11 @@ function navigateTo(path, options = {}) {
     '/auth': 'page-auth',
     '/account': 'page-account'
   };
-  const targetId = prodMatch ? 'page-product' : pageMap[cleanRoute] || 'page-home';
+  const targetId = prodMatch
+    ? 'page-product'
+    : isCatSubroute
+      ? 'page-catalog'
+      : pageMap[cleanRoute] || 'page-home';
 
   document.querySelectorAll('.page-view').forEach((v) => {
     v.classList.toggle('active', v.id === targetId);
@@ -323,11 +478,15 @@ function navigateTo(path, options = {}) {
 
   if (prodMatch) {
     renderProductDetailPage(decodeURIComponent(prodMatch[1]));
+  } else if (isCatSubroute || cleanRoute === '/catalog') {
+    renderCategories();
+    renderProducts();
   } else if (cleanRoute === '/account') {
     loadAndRenderAccountPage();
   }
 
   syncMobileTabbarHighlight();
+  syncPageSeoMeta(cleanRoute);
 
   if (!options.keepScroll) {
     window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
@@ -344,11 +503,17 @@ function navigateTo(path, options = {}) {
 
 // ==================== INITIALIZATION ====================
 async function initApp() {
-  // Проверяем URL и query-параметр ?cat=...
+  // Проверяем URL и query-параметры ?cat=... и ?q=... (для SearchAction Google)
   const urlParams = new URLSearchParams(window.location.search);
   const initialCat = urlParams.get('cat');
+  const initialSearch = urlParams.get('q');
   if (initialCat) {
-    state.activeCategory = initialCat;
+    state.activeCategory = resolveCategorySlug(initialCat);
+  }
+  if (initialSearch) {
+    state.searchQuery = initialSearch;
+    const catSearchInp = document.getElementById('catalogSearchInput');
+    if (catSearchInp) catSearchInp.value = initialSearch;
   }
 
   bindStaticEvents();
@@ -357,11 +522,13 @@ async function initApp() {
   await restoreUserSession();
   updateCartBadges();
   updateFavBadge();
-  navigateTo(window.location.pathname, {
-    skipPush: true,
-    keepScroll: true,
-    mobileStep: initialCat ? 'products' : 'directory'
-  });
+  if (isKnownAppRoute(window.location.pathname)) {
+    navigateTo(window.location.pathname, {
+      skipPush: true,
+      keepScroll: true,
+      mobileStep: initialCat ? 'products' : 'directory'
+    });
+  }
 
   window.addEventListener('popstate', () => {
     navigateTo(window.location.pathname, { skipPush: true });
@@ -393,6 +560,9 @@ function applyBootstrapPayload(data) {
   state.priceGroups = data.priceGroups || [];
   state.catalogGallerySheets = data.catalogGallerySheets || [];
 
+  if (state.activeCategory && state.activeCategory !== 'all') {
+    state.activeCategory = resolveCategorySlug(state.activeCategory);
+  }
   applySiteSettings();
   renderAllProductViews();
   renderBannersSwiper();
@@ -400,6 +570,9 @@ function applyBootstrapPayload(data) {
   renderPriceList();
   const pm = /^\/product\/([^/]+)$/i.exec(state.currentPage || '');
   if (pm) renderProductDetailPage(decodeURIComponent(pm[1]));
+  if (isKnownAppRoute(window.location.pathname)) {
+    syncPageSeoMeta(state.currentPage);
+  }
   refreshIcons();
 }
 
@@ -785,7 +958,7 @@ function buildProductCardHtml(p, contextPrefix = 'cat') {
       </div>
 
       <div class="product-body">
-        <h3 class="product-title" data-open-qv="${pid}">${escapeHtml(p.title)}</h3>
+        <h3 class="product-title"><a href="/product/${encodeURIComponent(String(p._id))}" data-open-qv="${pid}" style="color:inherit;text-decoration:none;">${escapeHtml(p.title)}</a></h3>
         <p class="product-desc">${escapeHtml(p.description)}</p>
 
         ${
@@ -1335,6 +1508,10 @@ function resetCatalogFilters() {
   if (sInp) sInp.value = '';
   document.getElementById('toggleFavFilterBtn')?.classList.remove('active');
   document.querySelectorAll('[data-qtag]').forEach((b) => b.classList.toggle('active', b.dataset.qtag === 'all'));
+  if (/^\/catalog\/[^/]+$/i.test(state.currentPage)) {
+    navigateTo('/catalog', { keepScroll: true });
+    return;
+  }
   renderCategories();
   renderProducts();
   refreshIcons();
@@ -3092,16 +3269,15 @@ function bindStaticEvents() {
       e.preventDefault();
       e.stopPropagation();
       const target = uzumOpenCat.dataset.uzumOpenCat;
-      state.activeCategory = target === 'popular_hits' ? 'all' : target;
+      const resolvedCat = target === 'popular_hits' || target === 'all' ? 'all' : resolveCategorySlug(target);
+      state.activeCategory = resolvedCat;
       state.onlyFavorites = false;
       state.searchQuery = '';
       const catSearch = document.getElementById('catalogSearchInput');
       if (catSearch) catSearch.value = '';
       document.getElementById('toggleFavFilterBtn')?.classList.remove('active');
       closeUzumCatalogModal();
-      renderCategories();
-      renderProducts();
-      navigateTo('/catalog');
+      navigateTo(resolvedCat === 'all' ? '/catalog' : `/catalog/${encodeURIComponent(resolvedCat)}`);
       refreshIcons();
       return;
     }
@@ -3172,10 +3348,12 @@ function bindStaticEvents() {
     // Category selection in /catalog
     const catBtn = e.target.closest('[data-cat]');
     if (catBtn) {
-      state.activeCategory = catBtn.dataset.cat;
+      const nextSlug = resolveCategorySlug(catBtn.dataset.cat);
+      state.activeCategory = nextSlug;
       closeUzumCatalogModal();
-      renderCategories();
-      renderProducts();
+      navigateTo(nextSlug === 'all' ? '/catalog' : `/catalog/${encodeURIComponent(nextSlug)}`, {
+        keepScroll: true
+      });
       refreshIcons();
       return;
     }
@@ -3183,16 +3361,15 @@ function bindStaticEvents() {
     // Jump to category from Home Hero tiles/chips
     const jumpCat = e.target.closest('[data-jump-cat]');
     if (jumpCat) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
       closeUzumCatalogModal();
-      const targetSlug = jumpCat.dataset.jumpCat;
+      const targetSlug = resolveCategorySlug(jumpCat.dataset.jumpCat);
       state.activeCategory = targetSlug;
       state.onlyFavorites = false;
       document.getElementById('toggleFavFilterBtn')?.classList.remove('active');
-      renderCategories();
-      renderProducts();
+      navigateTo(targetSlug === 'all' ? '/catalog' : `/catalog/${encodeURIComponent(targetSlug)}`);
       refreshIcons();
-      navigateTo('/catalog');
       return;
     }
 
@@ -3205,6 +3382,8 @@ function bindStaticEvents() {
 
     const qvBtn = e.target.closest('[data-open-qv]');
     if (qvBtn) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
       e.stopPropagation();
       openQuickView(qvBtn.dataset.openQv);
       return;
