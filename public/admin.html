@@ -377,6 +377,33 @@
               <input type="hidden" name="catalogTitle" />
             </div>
 
+            <!-- КАРТОЧКА 3: КЕШБЕК-ПРОГРАММА -->
+            <div class="settings-card" style="grid-column: 1 / -1;">
+              <div class="settings-card-head">
+                <div class="settings-card-ico" style="background: linear-gradient(135deg, #fff1f5, #ffe4ec); color: #d81b60;">
+                  <i data-lucide="gift"></i>
+                </div>
+                <div>
+                  <h3>Кешбек-программа для клиентов</h3>
+                  <p>Кешбек начисляется автоматически после статуса «Выполнен», суммируется и никогда не сгорает</p>
+                </div>
+              </div>
+
+              <div class="form-grid-admin">
+                <div class="field">
+                  <label>Процент кешбека (%)</label>
+                  <input type="number" name="cashbackPercent" id="adminCashbackPercentInp" min="0" max="100" step="1" value="10" placeholder="10" />
+                </div>
+                <div class="field">
+                  <label>Порог списания кешбека (сум)</label>
+                  <input type="number" name="cashbackMinRedeem" id="adminCashbackMinRedeemInp" min="0" step="5000" value="100000" placeholder="100000" />
+                </div>
+              </div>
+              <p style="margin: 10px 0 0; font-size: 12px; color: var(--ink-600); line-height: 1.5;">
+                По умолчанию клиент получает <strong>10%</strong> с каждого выполненного заказа. Когда на счёте накопится <strong>100 000 сум</strong> (или указанный порог), он сможет списать кешбек как скидку либо забрать товар бесплатно.
+              </p>
+            </div>
+
             <div class="settings-sticky-save" style="grid-column: 1 / -1;">
               <button type="submit" class="btn btn-rose" style="width: 100%; padding: 13px; font-size: 13.5px;">
                 <i data-lucide="save"></i> Сохранить изменения на сайте
@@ -456,7 +483,7 @@
   </div>
 
   <script src="/vendor/lucide/lucide.min.js"></script>
-  <script src="/js/admin.js?v=25"></script>
+  <script src="/js/admin.js?v=26"></script>
 </body>
 
 </html>

@@ -43,8 +43,19 @@ const state = {
   postAuthAction: null,
 
   favorites: [],
-  cart: JSON.parse(localStorage.getItem('mp_cart_v1') || '[]')
+  cart: JSON.parse(localStorage.getItem('mp_cart_v1') || '[]'),
+  useCashback: false
 };
+
+function getCashbackSettings() {
+  const s = state.settings || {};
+  const rawPct = typeof s.cashbackPercent === 'number' && Number.isFinite(s.cashbackPercent) ? s.cashbackPercent : 10;
+  const rawMin = typeof s.cashbackMinRedeem === 'number' && Number.isFinite(s.cashbackMinRedeem) ? s.cashbackMinRedeem : 100000;
+  return {
+    percent: Math.max(0, Math.min(100, rawPct)),
+    minRedeem: Math.max(0, Math.round(rawMin))
+  };
+}
 
 function formatUzPhoneLive(raw) {
   let digits = String(raw || '').replace(/\D/g, '');
@@ -2512,6 +2523,12 @@ function renderCartModal() {
       <div style="padding:12px 14px; border-radius:13px; background:var(--rose-50); border:1px dashed var(--rose-200); text-align:center; color:var(--ink-600); font-size:12.5px;">
         Корзина пуста — добавьте товары из каталога или прайс-листа, чтобы оформить заказ.
       </div>`;
+    const cbBox = document.getElementById('checkoutCashbackBox');
+    if (cbBox) {
+      cbBox.style.display = 'none';
+      cbBox.innerHTML = '';
+    }
+    state.useCashback = false;
     sumEl.textContent = '0 сум';
     syncCheckoutSubmitState();
     return;
@@ -2555,7 +2572,80 @@ function renderCartModal() {
     })
     .join('');
 
-  sumEl.textContent = formatPrice(total);
+  const cbCfg = getCashbackSettings();
+  const userBalance = Math.max(0, Math.round(Number(state.user?.cashbackBalance) || 0));
+  const canRedeem = Boolean(state.user) && total > 0 && userBalance >= cbCfg.minRedeem;
+  if (!canRedeem) state.useCashback = false;
+
+  const cashbackApplied = canRedeem && state.useCashback ? Math.min(userBalance, total) : 0;
+  const finalTotal = Math.max(0, total - cashbackApplied);
+  const expectedEarn = cbCfg.percent > 0 && finalTotal > 0 ? Math.round((finalTotal * cbCfg.percent) / 100) : 0;
+
+  const cbBox = document.getElementById('checkoutCashbackBox');
+  if (cbBox) {
+    if (state.user && total > 0) {
+      cbBox.style.display = 'block';
+      if (canRedeem) {
+        const isFree = state.useCashback && finalTotal === 0;
+        cbBox.innerHTML = `
+          <label class="co-cb-toggle ${state.useCashback ? 'is-active' : ''}">
+            <input type="checkbox" id="useCashbackToggle" ${state.useCashback ? 'checked' : ''} />
+            <div class="co-cb-info">
+              <strong><i data-lucide="gift"></i> Использовать кешбек</strong>
+              <span>Доступно: <b>${escapeHtml(formatPrice(userBalance))}</b>${
+                state.useCashback
+                  ? isFree
+                    ? ` · <b style="color:#059669;">Товар бесплатно!</b>`
+                    : ` · Скидка <b>−${escapeHtml(formatPrice(cashbackApplied))}</b>`
+                  : ` · Спишется до ${escapeHtml(formatPrice(Math.min(userBalance, total)))}`
+              }</span>
+            </div>
+            <span class="co-switch" aria-hidden="true"></span>
+          </label>
+          ${
+            expectedEarn > 0
+              ? `<div class="co-cb-earn-hint">✨ После выполнения начислим <b>+${escapeHtml(formatPrice(expectedEarn))}</b> (${cbCfg.percent}%)</div>`
+              : ''
+          }
+        `;
+        document.getElementById('useCashbackToggle')?.addEventListener('change', (ev) => {
+          state.useCashback = Boolean(ev.target.checked);
+          renderCartModal();
+        });
+      } else {
+        const pct = cbCfg.minRedeem > 0 ? Math.min(100, Math.round((userBalance / cbCfg.minRedeem) * 100)) : 0;
+        const left = Math.max(0, cbCfg.minRedeem - userBalance);
+        cbBox.innerHTML = `
+          <div class="co-cb-progress-card">
+            <div class="co-cb-prog-top">
+              <span><i data-lucide="gift"></i> Ваш кешбек: <b>${escapeHtml(formatPrice(userBalance))}</b></span>
+              <em>цель ${escapeHtml(formatPrice(cbCfg.minRedeem))}</em>
+            </div>
+            <div class="co-cb-bar"><span style="width:${pct}%"></span></div>
+            <div class="co-cb-prog-foot">
+              ${
+                expectedEarn > 0
+                  ? `После выполнения заказа начислим <b>+${escapeHtml(formatPrice(expectedEarn))}</b> (${cbCfg.percent}%). `
+                  : ''
+              }До скидки или бесплатного товара осталось <b>${escapeHtml(formatPrice(left))}</b>.
+            </div>
+          </div>
+        `;
+      }
+    } else {
+      cbBox.style.display = 'none';
+      cbBox.innerHTML = '';
+    }
+  }
+
+  if (cashbackApplied > 0) {
+    sumEl.innerHTML =
+      finalTotal === 0
+        ? `<span style="text-decoration:line-through;opacity:0.48;font-size:13px;margin-right:6px;">${escapeHtml(formatPrice(total))}</span><span style="color:#059669;">0 сум · Бесплатно!</span>`
+        : `<span style="text-decoration:line-through;opacity:0.48;font-size:13px;margin-right:6px;">${escapeHtml(formatPrice(total))}</span>${escapeHtml(formatPrice(finalTotal))}`;
+  } else {
+    sumEl.textContent = formatPrice(total);
+  }
   const { hasPdf } = getCartPdfState();
   if (hasPdf) {
     // Если в корзине есть PDF формат — сразу автоматически выбирается Telegram!
@@ -2820,7 +2910,16 @@ function buildTelegramOrderLink(orderData, orderNumber) {
         `${idx + 1}) ${it.title}${it.variant ? ` [${it.variant}]` : ''} x ${it.qty} — ${formatPrice(it.price * it.qty)}`
       );
     });
-    lines.push(`Итого: ${formatPrice(orderData.totalAmount)}`);
+    if (Number(orderData.cashbackUsed) > 0) {
+      lines.push(`Оплачено кешбеком: −${formatPrice(orderData.cashbackUsed)}`);
+      lines.push(
+        Number(orderData.totalAmount) === 0
+          ? 'Итого к оплате: 0 сум (бесплатно за счёт кешбека!)'
+          : `Итого к оплате: ${formatPrice(orderData.totalAmount)}`
+      );
+    } else {
+      lines.push(`Итого: ${formatPrice(orderData.totalAmount)}`);
+    }
   }
 
   if (orderData.isCustomDesign) {
@@ -2885,6 +2984,7 @@ async function submitOrder(forceTelegram = false) {
       qty: c.qty
     })),
     totalAmount,
+    useCashback: Boolean(state.useCashback),
     channel: allPdf ? pdfCh : isCustomDesign ? 'telegram' : 'site'
   };
 
@@ -2894,13 +2994,23 @@ async function submitOrder(forceTelegram = false) {
       body: JSON.stringify(payload)
     });
 
+    if (result.user) {
+      state.user = result.user;
+    }
+
     const orderNum = result.order?.orderNumber || 'MP-NEW';
-    const tgLink = buildTelegramOrderLink(payload, orderNum);
+    const orderForLink = {
+      ...payload,
+      cashbackUsed: result.order?.cashbackUsed || 0,
+      totalAmount: result.order?.totalAmount ?? payload.totalAmount
+    };
+    const tgLink = buildTelegramOrderLink(orderForLink, orderNum);
     const waPhone = (state.settings.whatsapp || '998930005338').replace(/[^\d]/g, '');
     const waText = decodeURIComponent(tgLink.split('?text=')[1] || '');
     const waLink = `https://wa.me/${waPhone}?text=${encodeURIComponent(waText)}`;
 
     state.cart = [];
+    state.useCashback = false;
     saveCart();
     document.getElementById('checkoutForm').reset();
     document.getElementById('cartModal').classList.remove('open');
@@ -3896,6 +4006,7 @@ async function loadAndRenderAccountPage() {
   try {
     const res = await userApiFetch('/api/account/orders');
     state.userOrders = Array.isArray(res.orders) ? res.orders : [];
+    if (res.user) state.user = res.user;
   } catch {
     state.userOrders = [];
   }
@@ -3925,9 +4036,17 @@ function renderAccountPage(isLoadingOrders = false) {
     cancelled: { label: 'Отменён', cls: 'st-cancelled' }
   };
 
+  const cbCfg = getCashbackSettings();
+  const cbBalance = Math.max(0, Math.round(Number(u.cashbackBalance) || 0));
+  const cbHistory = Array.isArray(u.cashbackHistory) ? u.cashbackHistory : [];
+  const cbUnlocked = cbBalance >= cbCfg.minRedeem;
+  const cbPct = cbCfg.minRedeem > 0 ? Math.min(100, Math.round((cbBalance / cbCfg.minRedeem) * 100)) : 100;
+  const cbLeft = Math.max(0, cbCfg.minRedeem - cbBalance);
+
   const tgUser = (state.settings.telegram || 'memoryprint_uz').replace(/^@/, '');
   const tabTitles = {
     orders: 'Мои заказы',
+    cashback: 'Мой кешбек',
     favorites: 'Избранное',
     profile: 'Личные данные',
     security: 'Безопасность'
@@ -4024,9 +4143,27 @@ function renderAccountPage(isLoadingOrders = false) {
 
                   <div class="acc-order-total-row">
                     <span class="acc-order-total-lbl">Итого</span>
-                    <strong class="acc-order-total">
-                      ${Number(ord.totalAmount) > 0 ? escapeHtml(formatPrice(ord.totalAmount)) : 'Индивидуальный расчёт'}
-                    </strong>
+                    <div style="text-align:right;">
+                      ${
+                        Number(ord.cashbackUsed) > 0 && Number(ord.totalAmount) === 0
+                          ? `<strong class="acc-order-total" style="color:#059669;">0 сум · Бесплатно за кешбек</strong>`
+                          : `<strong class="acc-order-total">${
+                              Number(ord.totalAmount) > 0 ? escapeHtml(formatPrice(ord.totalAmount)) : 'Индивидуальный расчёт'
+                            }</strong>`
+                      }
+                      ${
+                        Number(ord.cashbackUsed) > 0
+                          ? `<div style="font-size:11.5px;color:#be185d;font-weight:700;">🎁 Оплачено кешбеком: −${escapeHtml(formatPrice(ord.cashbackUsed))}</div>`
+                          : ''
+                      }
+                      ${
+                        ord.cashbackAwarded && Number(ord.cashbackEarned) > 0
+                          ? `<div style="font-size:11.5px;color:#059669;font-weight:700;">✨ Начислен кешбек: +${escapeHtml(formatPrice(ord.cashbackEarned))}</div>`
+                          : ord.status !== 'cancelled' && ord.status !== 'completed' && Number(ord.totalAmount) > 0 && cbCfg.percent > 0
+                            ? `<div style="font-size:11.5px;color:var(--ink-600);">После выполнения: +${escapeHtml(formatPrice(Math.round((Number(ord.totalAmount) * (ord.cashbackPercent ?? cbCfg.percent)) / 100)))} кешбеком</div>`
+                            : ''
+                      }
+                    </div>
                   </div>
 
                   <div class="acc-order-actions">
@@ -4053,6 +4190,83 @@ function renderAccountPage(isLoadingOrders = false) {
             .join('')}
         </div>`;
     }
+  } else if (state.accountTab === 'cashback') {
+    bodyHtml = `
+      <div class="acc-cb-hero ${cbUnlocked ? 'is-unlocked' : ''}">
+        <div class="acc-cb-hero-top">
+          <div>
+            <span class="acc-cb-eyebrow"><i data-lucide="gift"></i> Накопительный кешбек ${cbCfg.percent}%</span>
+            <div class="acc-cb-balance">${escapeHtml(formatPrice(cbBalance))}</div>
+          </div>
+          <span class="acc-cb-status-pill">
+            ${cbUnlocked ? '✨ Доступно к списанию' : `До цели: ${escapeHtml(formatPrice(cbLeft))}`}
+          </span>
+        </div>
+
+        <div class="acc-cb-progress-wrap">
+          <div class="acc-cb-progress-bar"><span style="width:${cbPct}%"></span></div>
+          <div class="acc-cb-progress-meta">
+            <span>Накоплено ${cbPct}%</span>
+            <span>Порог списания: ${escapeHtml(formatPrice(cbCfg.minRedeem))}</span>
+          </div>
+        </div>
+
+        <p class="acc-cb-desc">
+          ${
+            cbUnlocked
+              ? 'Поздравляем! Вы накопили нужную сумму — при следующем заказе просто включите переключатель «Использовать кешбек» в корзине, чтобы получить скидку или забрать товар бесплатно.'
+              : `После каждого выполненного заказа на ваш аккаунт автоматически начисляется <b>${cbCfg.percent}%</b>. Кешбек суммируется и никогда не сгорает — накопите <b>${escapeHtml(formatPrice(cbCfg.minRedeem))}</b>, чтобы оплатить следующий заказ со скидкой или забрать товар бесплатно!`
+          }
+        </p>
+
+        ${
+          cbUnlocked
+            ? `<button type="button" class="btn-primary" data-route="/catalog" style="margin-top:10px;">
+                <i data-lucide="shopping-bag"></i> Выбрать товар за кешбек
+              </button>`
+            : ''
+        }
+      </div>
+
+      <div class="acc-cb-history-wrap">
+        <h3 class="acc-cb-history-title">История операций</h3>
+        ${
+          cbHistory.length === 0
+            ? `<div class="acc-empty-box" style="padding:26px 18px;">
+                <i data-lucide="sparkles"></i>
+                <strong>Операций пока нет</strong>
+                <span>Оформите заказ — как только он будет выполнен, кешбек ${cbCfg.percent}% появится здесь.</span>
+              </div>`
+            : `<div class="acc-cb-history-list">
+                ${cbHistory
+                  .map((h) => {
+                    const isPlus = Number(h.amount) > 0;
+                    const dt = h.createdAt
+                      ? new Date(h.createdAt).toLocaleString('ru-RU', {
+                          day: '2-digit',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit'
+                        })
+                      : '';
+                    return `
+                      <div class="acc-cb-hist-row">
+                        <div class="acc-cb-hist-ico ${isPlus ? 'plus' : 'minus'}">
+                          <i data-lucide="${h.type === 'refund' ? 'rotate-ccw' : isPlus ? 'arrow-down-left' : 'arrow-up-right'}"></i>
+                        </div>
+                        <div class="acc-cb-hist-copy">
+                          <strong>${escapeHtml(h.note || (isPlus ? 'Начисление кешбека' : 'Списание кешбека'))}</strong>
+                          <span>${escapeHtml(dt)}</span>
+                        </div>
+                        <strong class="acc-cb-hist-amt ${isPlus ? 'plus' : 'minus'}">
+                          ${isPlus ? '+' : '−'}${escapeHtml(formatPrice(Math.abs(Number(h.amount) || 0)))}
+                        </strong>
+                      </div>`;
+                  })
+                  .join('')}
+              </div>`
+        }
+      </div>`;
   } else if (state.accountTab === 'favorites') {
     if (favProducts.length === 0) {
       bodyHtml = `
@@ -4165,6 +4379,15 @@ function renderAccountPage(isLoadingOrders = false) {
           </div>
         </div>
 
+        <button type="button" class="acc-cb-sidebar-card ${cbUnlocked ? 'is-unlocked' : ''}" data-acc-tab="cashback">
+          <div class="acc-cb-sb-top">
+            <span><i data-lucide="gift"></i> Кешбек (${cbCfg.percent}%)</span>
+            <strong>${escapeHtml(formatPrice(cbBalance))}</strong>
+          </div>
+          <div class="acc-cb-sb-bar"><span style="width:${cbPct}%"></span></div>
+          <small>${cbUnlocked ? 'Можно использовать при заказе!' : `Ещё ${escapeHtml(formatPrice(cbLeft))} до списания`}</small>
+        </button>
+
         ${
           u.isAdmin
             ? `<a href="/admin" class="acc-admin-cta">
@@ -4182,6 +4405,11 @@ function renderAccountPage(isLoadingOrders = false) {
             <i data-lucide="package"></i>
             <span>Мои заказы</span>
             ${orders.length ? `<em class="acc-nav-cnt">${orders.length}</em>` : ''}
+          </button>
+          <button type="button" class="acc-nav-item ${state.accountTab === 'cashback' ? 'active' : ''}" data-acc-tab="cashback">
+            <i data-lucide="gift"></i>
+            <span>Мой кешбек</span>
+            <em class="acc-nav-cnt">${escapeHtml(cbBalance.toLocaleString('ru-RU'))}</em>
           </button>
           <button type="button" class="acc-nav-item ${state.accountTab === 'favorites' ? 'active' : ''}" data-acc-tab="favorites">
             <i data-lucide="heart"></i>
@@ -4236,7 +4464,8 @@ function renderAccountPage(isLoadingOrders = false) {
         const res = await userApiFetch(`/api/account/orders/${orderId}/cancel`, { method: 'POST' });
         const idx = state.userOrders.findIndex((o) => String(o._id) === String(orderId));
         if (idx >= 0 && res.order) state.userOrders[idx] = res.order;
-        showToast('Заказ отменён');
+        if (res.user) state.user = res.user;
+        showToast(res.order?.cashbackRefunded ? 'Заказ отменён — кешбек возвращён на счёт' : 'Заказ отменён');
         renderAccountPage(false);
       } catch (err) {
         showToast(err.message || 'Не удалось отменить заказ');

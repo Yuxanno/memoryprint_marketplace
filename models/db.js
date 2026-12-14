@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { Category, Product, Banner, PriceGroup, Order, Settings } = require('./schemas');
+const { Category, Product, Banner, PriceGroup, Order, User, Settings } = require('./schemas');
 const { collectProductUploadUrls, cleanupUnusedUploadUrls } = require('../services/mediaService');
 
 const defaultSettings = {
@@ -11,7 +11,9 @@ const defaultSettings = {
   telegram: 'memoryprint_uz',
   instagram: 'memoryprint_uz',
   city: 'г. Бухара',
-  workingHours: 'Ежедневно 09:00–20:00'
+  workingHours: 'Ежедневно 09:00–20:00',
+  cashbackPercent: 10,
+  cashbackMinRedeem: 100000
 };
 
 let isMongoConnected = false;
@@ -345,11 +347,172 @@ async function deletePriceGroup(id) {
   return true;
 }
 
+async function getCashbackConfig() {
+  const s = await Settings.findOne({ key: 'main' }).select('cashbackPercent cashbackMinRedeem').lean();
+  const rawPercent = s && typeof s.cashbackPercent === 'number' && Number.isFinite(s.cashbackPercent)
+    ? s.cashbackPercent
+    : 10;
+  const rawMin = s && typeof s.cashbackMinRedeem === 'number' && Number.isFinite(s.cashbackMinRedeem)
+    ? s.cashbackMinRedeem
+    : 100000;
+  return {
+    percent: Math.max(0, Math.min(100, Math.round(rawPercent * 100) / 100)),
+    minRedeem: Math.max(0, Math.round(rawMin))
+  };
+}
+
+async function applyOrderCashbackEffects(orderDoc) {
+  if (!orderDoc || !orderDoc._id) return orderDoc;
+  const userId = String(orderDoc.userId || '').trim();
+  if (!userId || !mongoose.Types.ObjectId.isValid(userId)) return orderDoc;
+
+  // 1) При выполнении заказа — начисляем кешбек на баланс клиента (однократно, с защитой от дублей)
+  if (orderDoc.status === 'completed' && !orderDoc.cashbackAwarded) {
+    const cfg = await getCashbackConfig();
+    const percent =
+      typeof orderDoc.cashbackPercent === 'number' && Number.isFinite(orderDoc.cashbackPercent)
+        ? Math.max(0, Math.min(100, orderDoc.cashbackPercent))
+        : cfg.percent;
+    const paidBase = Math.max(0, Math.round(Number(orderDoc.totalAmount) || 0));
+    const earned = Math.round((paidBase * percent) / 100);
+
+    const claimed = await Order.findOneAndUpdate(
+      { _id: orderDoc._id, cashbackAwarded: { $ne: true } },
+      {
+        $set: {
+          cashbackAwarded: true,
+          cashbackEarned: earned,
+          cashbackPercent: percent
+        }
+      },
+      { new: true }
+    ).lean();
+
+    if (claimed) {
+      if (earned > 0) {
+        await User.findByIdAndUpdate(userId, {
+          $inc: { cashbackBalance: earned },
+          $push: {
+            cashbackHistory: {
+              $each: [
+                {
+                  amount: earned,
+                  type: 'earn',
+                  orderNumber: claimed.orderNumber || '',
+                  orderId: String(claimed._id),
+                  note: `Кешбек ${percent}% за заказ ${claimed.orderNumber || ''}`.trim(),
+                  createdAt: new Date()
+                }
+              ],
+              $slice: -100
+            }
+          }
+        });
+      }
+      return claimed;
+    }
+  }
+
+  // 2) При отмене заказа, в котором был списан кешбек — возвращаем кешбек клиенту на счёт
+  if (orderDoc.status === 'cancelled' && Number(orderDoc.cashbackUsed) > 0 && !orderDoc.cashbackRefunded) {
+    const refundAmt = Math.max(0, Math.round(Number(orderDoc.cashbackUsed) || 0));
+    const claimed = await Order.findOneAndUpdate(
+      { _id: orderDoc._id, cashbackRefunded: { $ne: true } },
+      { $set: { cashbackRefunded: true } },
+      { new: true }
+    ).lean();
+
+    if (claimed && refundAmt > 0) {
+      await User.findByIdAndUpdate(userId, {
+        $inc: { cashbackBalance: refundAmt },
+        $push: {
+          cashbackHistory: {
+            $each: [
+              {
+                amount: refundAmt,
+                type: 'refund',
+                orderNumber: claimed.orderNumber || '',
+                orderId: String(claimed._id),
+                note: `Возврат кешбека за отменённый заказ ${claimed.orderNumber || ''}`.trim(),
+                createdAt: new Date()
+              }
+            ],
+            $slice: -100
+          }
+        }
+      });
+      return claimed;
+    }
+  }
+
+  return orderDoc;
+}
+
 async function createOrder(payload) {
   assertMongo();
   const orderNumber = 'MP-' + String(Date.now()).slice(-6);
   const items = Array.isArray(payload.items) ? payload.items : [];
-  const computedTotal = items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 1), 0);
+  const computedTotal = Math.max(
+    0,
+    Math.round(items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 1), 0))
+  );
+  const subtotalAmount = computedTotal > 0 ? computedTotal : Math.max(0, Math.round(Number(payload.totalAmount) || 0));
+  const userId = String(payload.userId || '').trim();
+  const cfg = await getCashbackConfig();
+
+  let cashbackUsed = 0;
+  let deductedFromUser = false;
+  const wantsCashback = Boolean(payload.useCashback) || Number(payload.cashbackAmount) > 0;
+
+  if (wantsCashback && subtotalAmount > 0 && userId && mongoose.Types.ObjectId.isValid(userId)) {
+    const userDoc = await User.findById(userId).select('cashbackBalance').lean();
+    const balance = Math.max(0, Math.floor(Number(userDoc?.cashbackBalance) || 0));
+    if (balance < cfg.minRedeem) {
+      const err = new Error(
+        `Использовать кешбек можно от ${cfg.minRedeem.toLocaleString('ru-RU')} сум (у вас сейчас ${balance.toLocaleString('ru-RU')} сум)`
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+    const requested =
+      Number(payload.cashbackAmount) > 0 ? Math.floor(Number(payload.cashbackAmount)) : balance;
+    cashbackUsed = Math.max(0, Math.min(requested, balance, subtotalAmount));
+
+    if (cashbackUsed > 0) {
+      const debited = await User.findOneAndUpdate(
+        { _id: userId, cashbackBalance: { $gte: Math.max(cashbackUsed, cfg.minRedeem) } },
+        {
+          $inc: { cashbackBalance: -cashbackUsed },
+          $push: {
+            cashbackHistory: {
+              $each: [
+                {
+                  amount: -cashbackUsed,
+                  type: 'spend',
+                  orderNumber,
+                  note:
+                    cashbackUsed >= subtotalAmount
+                      ? `Бесплатная оплата заказа ${orderNumber} кешбеком`
+                      : `Скидка кешбеком на заказ ${orderNumber}`,
+                  createdAt: new Date()
+                }
+              ],
+              $slice: -100
+            }
+          }
+        },
+        { new: true }
+      );
+      if (!debited) {
+        const err = new Error('Недостаточно кешбека на балансе — обновите страницу и попробуйте снова');
+        err.statusCode = 400;
+        throw err;
+      }
+      deductedFromUser = true;
+    }
+  }
+
+  const finalTotal = Math.max(0, subtotalAmount - cashbackUsed);
 
   const clean = {
     orderNumber,
@@ -361,19 +524,34 @@ async function createOrder(payload) {
     isCustomDesign: Boolean(payload.isCustomDesign),
     customDetails: String(payload.customDetails || '').trim(),
     items,
-    totalAmount: Number(payload.totalAmount) || computedTotal,
+    subtotalAmount,
+    cashbackUsed,
+    cashbackPercent: cfg.percent,
+    cashbackEarned: 0,
+    cashbackAwarded: false,
+    cashbackRefunded: false,
+    totalAmount: finalTotal,
     channel: payload.channel || 'site',
-    userId: String(payload.userId || '').trim(),
+    userId,
     status: 'new'
   };
 
-  const created = await Order.create(clean);
-  return created.toObject();
+  try {
+    const created = await Order.create(clean);
+    return created.toObject();
+  } catch (err) {
+    if (deductedFromUser && cashbackUsed > 0 && userId) {
+      await User.findByIdAndUpdate(userId, {
+        $inc: { cashbackBalance: cashbackUsed }
+      }).catch(() => {});
+    }
+    throw err;
+  }
 }
 
 async function updateOrderStatus(id, status) {
   assertMongo();
-  return await Order.findByIdAndUpdate(id, { status }, { new: true }).lean();
+  return await updateOrder(id, { status });
 }
 
 async function updateOrder(id, payload = {}) {
@@ -393,7 +571,8 @@ async function updateOrder(id, payload = {}) {
     }
   }
   await order.save();
-  return order.toObject();
+  const finalDoc = await applyOrderCashbackEffects(order.toObject());
+  return finalDoc;
 }
 
 async function deleteOrder(id) {
@@ -406,6 +585,14 @@ async function saveSettings(payload) {
   assertMongo();
   const clean = { ...payload, key: 'main' };
   delete clean._id;
+  if (clean.cashbackPercent !== undefined) {
+    const num = Number(clean.cashbackPercent);
+    clean.cashbackPercent = Number.isFinite(num) ? Math.max(0, Math.min(100, Math.round(num * 100) / 100)) : 10;
+  }
+  if (clean.cashbackMinRedeem !== undefined) {
+    const num = Number(clean.cashbackMinRedeem);
+    clean.cashbackMinRedeem = Number.isFinite(num) ? Math.max(0, Math.round(num)) : 100000;
+  }
   return await Settings.findOneAndUpdate({ key: 'main' }, clean, { upsert: true, new: true }).lean();
 }
 

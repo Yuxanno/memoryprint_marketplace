@@ -128,6 +128,12 @@ const OrderSchema = new mongoose.Schema(
     customDetails: { type: String, default: '' },
     items: [OrderItemSchema],
     totalAmount: { type: Number, default: 0 },
+    subtotalAmount: { type: Number, default: 0 },
+    cashbackUsed: { type: Number, default: 0 },
+    cashbackPercent: { type: Number, default: 10 },
+    cashbackEarned: { type: Number, default: 0 },
+    cashbackAwarded: { type: Boolean, default: false },
+    cashbackRefunded: { type: Boolean, default: false },
     channel: { type: String, default: 'site' },
     userId: { type: String, default: '' },
     agentChatId: { type: String, default: '' },
@@ -143,6 +149,18 @@ const OrderSchema = new mongoose.Schema(
 OrderSchema.index({ agentChatId: 1, createdAt: -1 });
 OrderSchema.index({ userId: 1, createdAt: -1 });
 
+const CashbackHistorySchema = new mongoose.Schema(
+  {
+    amount: { type: Number, required: true },
+    type: { type: String, enum: ['earn', 'spend', 'refund'], required: true },
+    orderNumber: { type: String, default: '' },
+    orderId: { type: String, default: '' },
+    note: { type: String, default: '' },
+    createdAt: { type: Date, default: Date.now }
+  },
+  { _id: false }
+);
+
 const UserSchema = new mongoose.Schema(
   {
     fullName: { type: String, required: true, trim: true },
@@ -153,7 +171,9 @@ const UserSchema = new mongoose.Schema(
     city: { type: String, default: 'г. Бухара', trim: true },
     address: { type: String, default: '', trim: true },
     passwordHash: { type: String, required: true },
-    favorites: [{ type: String }]
+    favorites: [{ type: String }],
+    cashbackBalance: { type: Number, default: 0 },
+    cashbackHistory: [CashbackHistorySchema]
   },
   { timestamps: true }
 );
@@ -244,7 +264,9 @@ const SettingsSchema = new mongoose.Schema(
     addressText: {
       type: String,
       default: 'г. Бухара · Быстрая доставка курьером и почтой по всем регионам Узбекистана'
-    }
+    },
+    cashbackPercent: { type: Number, default: 10 },
+    cashbackMinRedeem: { type: Number, default: 100000 }
   },
   { timestamps: true }
 );

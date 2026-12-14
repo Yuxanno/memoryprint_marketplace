@@ -321,10 +321,21 @@ function buildOrderMessage(order, productMap) {
           : `${qty} шт. · <i>цена не указана</i>`;
       lines.push(`  ${idx + 1}. ${titleHtml}${variant}\n      ${priceLine}`);
     });
-    if (Number(order.totalAmount) > 0) {
+    const cbUsed = Number(order.cashbackUsed) || 0;
+    if (cbUsed > 0) {
+      lines.push('', `🎁 <b>Оплачено кешбеком:</b> −${fmtSum(cbUsed)}`);
+      if (Number(order.totalAmount) === 0) {
+        lines.push(`💰 <b>Итого к оплате: 0 сум (бесплатно за кешбек!)</b>`);
+      } else {
+        lines.push(`💰 <b>Итого к оплате: ${fmtSum(order.totalAmount)}</b>`);
+      }
+    } else if (Number(order.totalAmount) > 0) {
       lines.push('', `💰 <b>Итого: ${fmtSum(order.totalAmount)}</b>`);
     } else {
       lines.push('', `💰 <b>Цена:</b> <i>не указана</i>`);
+    }
+    if (order.cashbackAwarded && Number(order.cashbackEarned) > 0) {
+      lines.push(`✨ <b>Начислен кешбек:</b> +${fmtSum(order.cashbackEarned)}`);
     }
   }
 
@@ -2583,7 +2594,8 @@ async function handleCallbackQuery(cb) {
         await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id, text: 'Ошибка статуса' });
         return;
       }
-      const updated = await Order.findByIdAndUpdate(oid, { status: nextStatus }, { new: true }).lean();
+      const store = require('../models/db');
+      const updated = await store.updateOrder(oid, { status: nextStatus });
       if (!updated) {
         await tgApiRequest('answerCallbackQuery', { callback_query_id: cb.id, text: 'Заказ не найден' });
         return;

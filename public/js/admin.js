@@ -2302,9 +2302,21 @@ function renderOrdersTable() {
 
           <div class="ord-col-sum">
             ${
-              Number(o.totalAmount) > 0
-                ? `<strong class="ord-sum ${isCustom ? 'is-custom' : ''}">${fmtSum(o.totalAmount)}</strong>`
-                : `<span class="ord-sum-unset">Не указана</span>`
+              Number(o.cashbackUsed) > 0 && Number(o.totalAmount) === 0
+                ? `<strong class="ord-sum" style="color:#059669;">0 сум (кешбек)</strong>`
+                : Number(o.totalAmount) > 0
+                  ? `<strong class="ord-sum ${isCustom ? 'is-custom' : ''}">${fmtSum(o.totalAmount)}</strong>`
+                  : `<span class="ord-sum-unset">Не указана</span>`
+            }
+            ${
+              Number(o.cashbackUsed) > 0
+                ? `<span style="display:inline-block;font-size:11px;font-weight:700;color:#be185d;background:#fdf2f8;border:1px solid #fbcfe8;border-radius:999px;padding:2px 7px;margin-top:3px;">🎁 −${fmtSum(o.cashbackUsed)}</span>`
+                : ''
+            }
+            ${
+              o.cashbackAwarded && Number(o.cashbackEarned) > 0
+                ? `<span style="display:inline-block;font-size:11px;font-weight:700;color:#047857;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:999px;padding:2px 7px;margin-top:3px;">✨ +${fmtSum(o.cashbackEarned)}</span>`
+                : ''
             }
             <button type="button" class="ord-price-edit-btn" data-edit-order-price="${esc(o._id)}" title="Указать или изменить цену заказа">
               <i data-lucide="pencil"></i>
@@ -2521,6 +2533,10 @@ function populateSettingsForm() {
     } else if (el.name === 'rotatingSlogansCsv') {
       const arr = Array.isArray(s.rotatingSlogans) && s.rotatingSlogans.length ? s.rotatingSlogans : [s.topBarMiddle || 'Индивидуальный дизайн за 1 день'];
       el.value = arr.join(', ');
+    } else if (el.name === 'cashbackPercent') {
+      el.value = s.cashbackPercent !== undefined && s.cashbackPercent !== null ? s.cashbackPercent : 10;
+    } else if (el.name === 'cashbackMinRedeem') {
+      el.value = s.cashbackMinRedeem !== undefined && s.cashbackMinRedeem !== null ? s.cashbackMinRedeem : 100000;
     } else if (s[el.name] !== undefined) {
       el.value = s[el.name];
     }
@@ -2788,7 +2804,10 @@ document.addEventListener('DOMContentLoaded', () => {
     Array.from(e.target.elements).forEach((el) => {
       if (!el.name || el.name === 'rotatingSlogansCsv') return;
       if (el.type === 'checkbox') payload[el.name] = el.checked;
-      else payload[el.name] = el.value.trim();
+      else if (el.type === 'number') {
+        const n = Number(el.value);
+        payload[el.name] = Number.isFinite(n) ? n : el.name === 'cashbackPercent' ? 10 : 100000;
+      } else payload[el.name] = el.value.trim();
     });
     const phoneDigits = String(payload.phoneDisplay || '').replace(/\D/g, '');
     if (phoneDigits.length >= 9) {

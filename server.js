@@ -274,6 +274,7 @@ function verifyUserToken(token) {
 function publicUserDto(u) {
   if (!u) return null;
   const isAdmin = String(u.login || '').toLowerCase() === ADMIN_LOGIN.toLowerCase();
+  const history = Array.isArray(u.cashbackHistory) ? [...u.cashbackHistory].slice(-50).reverse() : [];
   return {
     id: String(u._id),
     fullName: u.fullName || '',
@@ -283,6 +284,8 @@ function publicUserDto(u) {
     city: u.city || 'г. Бухара',
     address: u.address || '',
     favorites: Array.isArray(u.favorites) ? u.favorites : [],
+    cashbackBalance: Math.max(0, Math.round(Number(u.cashbackBalance) || 0)),
+    cashbackHistory: history,
     isAdmin,
     createdAt: u.createdAt
   };
@@ -586,11 +589,14 @@ app.put('/api/account/favorites', requireUser, async (req, res) => {
 
 app.get('/api/account/orders', requireUser, async (req, res) => {
   try {
-    const orders = await Order.find({ userId: String(req.user._id) })
-      .sort({ createdAt: -1 })
-      .limit(100)
-      .lean();
-    return res.json({ ok: true, orders });
+    const [orders, freshUser] = await Promise.all([
+      Order.find({ userId: String(req.user._id) })
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
+      User.findById(req.user._id).lean()
+    ]);
+    return res.json({ ok: true, orders, user: publicUserDto(freshUser || req.user) });
   } catch (err) {
     return res.status(500).json({ error: 'Не удалось загрузить заказы' });
   }
@@ -607,9 +613,9 @@ app.post('/api/account/orders/:id/cancel', requireUser, async (req, res) => {
         error: 'Работа над заказом уже началась — отменить его нельзя. Напишите нам в Telegram.'
       });
     }
-    order.status = 'cancelled';
-    await order.save();
-    return res.json({ ok: true, order: order.toObject() });
+    const updatedOrder = await store.updateOrder(order._id, { status: 'cancelled' });
+    const freshUser = await User.findById(req.user._id).lean();
+    return res.json({ ok: true, order: updatedOrder, user: publicUserDto(freshUser || req.user) });
   } catch (err) {
     return res.status(400).json({ error: 'Не удалось отменить заказ' });
   }
@@ -622,14 +628,16 @@ app.post('/api/orders', requireUser, async (req, res) => {
       return res.status(400).json({ error: 'Пожалуйста, укажите ваше имя и телефон' });
     }
     const order = await store.createOrder({ ...req.body, userId: String(req.user._id) });
+    const freshUser = await User.findById(req.user._id).lean();
     // Если клиент выбрал «Нужен свой дизайн» — отправляем заказ в Telegram-бот (не блокируя ответ)
     telegramBot.notifyOrder(order).catch((err) => {
       console.error('TelegramBot notifyOrder error:', err.message || err);
     });
-    res.status(201).json({ ok: true, order });
+    res.status(201).json({ ok: true, order, user: publicUserDto(freshUser || req.user) });
   } catch (err) {
     console.error('POST /api/orders error:', err);
-    res.status(500).json({ error: 'Не удалось сохранить заказ' });
+    const code = err.statusCode === 400 ? 400 : 500;
+    res.status(code).json({ error: err.statusCode === 400 ? err.message : 'Не удалось сохранить заказ' });
   }
 });
 
