@@ -2576,6 +2576,114 @@ function syncAdminCashbackUI() {
   });
 }
 
+function openCashbackQuickModal() {
+  const s = adminState.data?.settings || {};
+  const curPct = s.cashbackPercent !== undefined && s.cashbackPercent !== null ? Number(s.cashbackPercent) : 10;
+  const curMin = s.cashbackMinRedeem !== undefined && s.cashbackMinRedeem !== null ? Number(s.cashbackMinRedeem) : 0;
+  const fmtSp = (n) => String(Math.max(0, Math.round(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+  const modal = document.getElementById('editorModal');
+  const titleEl = document.getElementById('editorModalTitle');
+  const bodyEl = document.getElementById('editorModalBody');
+  const footerEl = document.getElementById('editorModalFooter');
+  if (!modal || !bodyEl) return;
+
+  if (titleEl) titleEl.textContent = 'Настройка кешбека';
+  if (footerEl) {
+    footerEl.style.display = 'none';
+    footerEl.innerHTML = '';
+  }
+
+  bodyEl.innerHTML = `
+    <div style="display:grid;gap:14px;">
+      <p style="margin:0;font-size:13px;color:var(--ink-600);line-height:1.5;">
+        Укажите процент кешбека, который клиенты получают на аккаунт после выполнения заказа.
+      </p>
+
+      <div class="cb-admin-preset-row" id="quickCbPresets">
+        ${[0, 5, 10, 15, 20]
+          .map(
+            (v) =>
+              `<button type="button" class="cb-preset-chip ${curPct === v ? 'active' : ''}" data-qcb="${v}">${v}%</button>`
+          )
+          .join('')}
+      </div>
+
+      <div class="field">
+        <label style="font-size:12.5px;font-weight:700;margin-bottom:6px;display:block;">Процент кешбека (%)</label>
+        <div class="cb-stepper-input">
+          <button type="button" class="cb-step-btn" id="qCbMinus">−</button>
+          <input type="number" id="qCbPctInp" min="0" max="100" step="1" value="${curPct}" inputmode="numeric" />
+          <button type="button" class="cb-step-btn" id="qCbPlus">+</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label style="font-size:12.5px;font-weight:700;margin-bottom:6px;display:block;">Минимальный порог списания (сум, 0 = любой)</label>
+        <input type="text" id="qCbMinInp" value="${fmtSp(curMin)}" inputmode="numeric" placeholder="0" style="font-weight:800;" />
+      </div>
+
+      <button type="button" class="btn btn-rose" id="qCbSaveBtn" style="width:100%;padding:13px;font-size:14px;">
+        <i data-lucide="save"></i> Сохранить кешбек
+      </button>
+    </div>
+  `;
+
+  modal.classList.add('open');
+  syncAdminModalScrollLock();
+  refreshAdminIcons();
+
+  const pctEl = document.getElementById('qCbPctInp');
+  const minEl = document.getElementById('qCbMinInp');
+  const syncChips = () => {
+    const v = Math.max(0, Math.min(100, Math.round(Number(pctEl?.value) || 0)));
+    document.querySelectorAll('#quickCbPresets [data-qcb]').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.qcb) === v);
+    });
+  };
+  const setPct = (next) => {
+    if (!pctEl) return;
+    pctEl.value = String(Math.max(0, Math.min(100, Math.round(Number(next) || 0))));
+    syncChips();
+  };
+
+  pctEl?.addEventListener('input', syncChips);
+  document.getElementById('qCbMinus')?.addEventListener('click', () => setPct((Number(pctEl?.value) || 0) - 1));
+  document.getElementById('qCbPlus')?.addEventListener('click', () => setPct((Number(pctEl?.value) || 0) + 1));
+  document.getElementById('quickCbPresets')?.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-qcb]');
+    if (b) setPct(b.dataset.qcb);
+  });
+  minEl?.addEventListener('input', (e) => {
+    const digits = String(e.target.value || '').replace(/\D/g, '');
+    e.target.value = digits ? fmtSp(parseInt(digits, 10)) : '';
+  });
+
+  document.getElementById('qCbSaveBtn')?.addEventListener('click', async () => {
+    const btn = document.getElementById('qCbSaveBtn');
+    const nextPct = Math.max(0, Math.min(100, Math.round(Number(pctEl?.value) || 0)));
+    const minDigits = String(minEl?.value || '').replace(/\D/g, '');
+    const nextMin = minDigits ? parseInt(minDigits, 10) : 0;
+    const payload = {
+      ...(adminState.data.settings || {}),
+      cashbackPercent: nextPct,
+      cashbackMinRedeem: nextMin
+    };
+    if (btn) btn.disabled = true;
+    try {
+      await apiFetch('/api/admin/settings', { method: 'PUT', body: JSON.stringify(payload) });
+      modal.classList.remove('open');
+      syncAdminModalScrollLock();
+      showAdminToast(`Кешбек обновлён: ${nextPct}%`);
+      await loadAdminData();
+    } catch (err) {
+      showAdminToast(err.message || 'Не удалось сохранить');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+}
+
 function autoSizeTextarea(el) {
   if (!el) return;
   el.style.height = 'auto';
@@ -2816,12 +2924,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!chip) return;
     setCbPct(chip.dataset.cbPreset);
   });
-  document.getElementById('mobileCashbackQuickBtn')?.addEventListener('click', () => {
-    switchTab('settings');
-    setTimeout(() => {
-      document.getElementById('adminCashbackCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 60);
-  });
+  document.getElementById('mobileCashbackQuickBtn')?.addEventListener('click', openCashbackQuickModal);
 
   settingsForm?.addEventListener('input', renderLiveHeroPreviewFromForm);
   settingsForm?.addEventListener('change', renderLiveHeroPreviewFromForm);

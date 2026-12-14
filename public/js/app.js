@@ -48,6 +48,11 @@ const state = {
   cashbackAmount: null
 };
 
+function formatNumSpaced(num) {
+  const n = Math.max(0, Math.round(Number(num) || 0));
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
 function getCashbackSettings() {
   const s = state.settings || {};
   const rawPct = typeof s.cashbackPercent === 'number' && Number.isFinite(s.cashbackPercent) ? s.cashbackPercent : 10;
@@ -2637,35 +2642,49 @@ function renderCartModal() {
       cbBox.style.display = 'block';
       if (canRedeem) {
         cbBox.innerHTML = `
-          <label class="co-cb-toggle ${state.useCashback ? 'is-active' : ''}">
-            <input type="checkbox" id="useCashbackToggle" ${state.useCashback ? 'checked' : ''} />
-            <div class="co-cb-info">
-              <strong><i data-lucide="gift"></i> Использовать кешбек</strong>
-              <span>На вашем счёте: <b>${escapeHtml(formatPrice(userBalance))}</b> · макс. для этого заказа: <b>${escapeHtml(formatPrice(maxAllowedCb))}</b></span>
-            </div>
-            <span class="co-switch" aria-hidden="true"></span>
-          </label>
-          ${
-            state.useCashback
-              ? `<div class="co-cb-amount-box">
-                  <label for="cashbackAmountInp" class="co-cb-amt-lbl">Сколько списать из кешбека (сум):</label>
-                  <div class="co-cb-amt-row">
-                    <input
-                      type="text"
-                      inputmode="numeric"
-                      id="cashbackAmountInp"
-                      class="co-cb-amt-inp"
-                      value="${cashbackApplied}"
-                      placeholder="0"
-                      autocomplete="off"
-                    />
-                    <button type="button" class="co-cb-quick-btn" id="cbHalfBtn">50%</button>
-                    <button type="button" class="co-cb-quick-btn is-max" id="cbMaxBtn">Макс</button>
+          <div class="co-cb-card ${state.useCashback ? 'is-active' : ''}">
+            <label class="co-cb-toggle ${state.useCashback ? 'is-active' : ''}">
+              <input type="checkbox" id="useCashbackToggle" ${state.useCashback ? 'checked' : ''} />
+              <div class="co-cb-head-l">
+                <span class="co-cb-ico"><i data-lucide="gift"></i></span>
+                <div class="co-cb-info">
+                  <div class="co-cb-title-row">
+                    <strong>Использовать кешбек</strong>
+                    <span class="co-cb-bal-pill">${escapeHtml(formatPrice(userBalance))}</span>
                   </div>
-                </div>`
-              : ''
-          }
-          <div class="co-cb-earn-hint" id="coCbDynamicHint"></div>
+                  <span>Доступно для этого заказа: до <b>${escapeHtml(formatPrice(maxAllowedCb))}</b></span>
+                </div>
+              </div>
+              <span class="co-switch" aria-hidden="true"></span>
+            </label>
+            ${
+              state.useCashback
+                ? `<div class="co-cb-expand">
+                    <div class="co-cb-amt-head">
+                      <label for="cashbackAmountInp" class="co-cb-amt-lbl">Сумма списания</label>
+                      <div class="co-cb-quick-pills">
+                        <button type="button" class="co-cb-quick-btn" id="cbQuarterBtn">25%</button>
+                        <button type="button" class="co-cb-quick-btn" id="cbHalfBtn">50%</button>
+                        <button type="button" class="co-cb-quick-btn is-max" id="cbMaxBtn">Макс</button>
+                      </div>
+                    </div>
+                    <div class="co-cb-inp-wrap">
+                      <input
+                        type="text"
+                        inputmode="numeric"
+                        id="cashbackAmountInp"
+                        class="co-cb-amt-inp"
+                        value="${escapeHtml(formatNumSpaced(cashbackApplied))}"
+                        placeholder="0"
+                        autocomplete="off"
+                      />
+                      <span class="co-cb-inp-unit">сум</span>
+                    </div>
+                  </div>`
+                : ''
+            }
+            <div class="co-cb-foot-hint" id="coCbDynamicHint"></div>
+          </div>
         `;
         document.getElementById('useCashbackToggle')?.addEventListener('change', (ev) => {
           state.useCashback = Boolean(ev.target.checked);
@@ -2673,35 +2692,31 @@ function renderCartModal() {
           renderCartModal();
         });
         const amtInp = document.getElementById('cashbackAmountInp');
+        const setChosenCb = (val) => {
+          const clamped = Math.max(0, Math.min(Math.floor(Number(val) || 0), maxAllowedCb));
+          state.cashbackAmount = clamped;
+          if (amtInp) amtInp.value = formatNumSpaced(clamped);
+          updateCheckoutTotalsUI(clamped);
+        };
         if (amtInp) {
           amtInp.addEventListener('input', (ev) => {
             const digitsOnly = String(ev.target.value || '').replace(/\D/g, '');
             const rawNum = digitsOnly ? parseInt(digitsOnly, 10) : 0;
             const clamped = Math.max(0, Math.min(rawNum, maxAllowedCb));
             state.cashbackAmount = clamped;
-            if (String(clamped) !== ev.target.value) {
-              ev.target.value = digitsOnly ? String(clamped) : '';
+            const formatted = digitsOnly ? formatNumSpaced(clamped) : '';
+            if (ev.target.value !== formatted) {
+              ev.target.value = formatted;
             }
             updateCheckoutTotalsUI(clamped);
           });
-          amtInp.addEventListener('blur', (ev) => {
-            const clamped = Math.max(0, Math.min(Number(state.cashbackAmount) || 0, maxAllowedCb));
-            state.cashbackAmount = clamped;
-            ev.target.value = String(clamped);
-            updateCheckoutTotalsUI(clamped);
+          amtInp.addEventListener('blur', () => {
+            setChosenCb(state.cashbackAmount);
           });
         }
-        document.getElementById('cbHalfBtn')?.addEventListener('click', () => {
-          const half = Math.max(0, Math.floor(maxAllowedCb / 2));
-          state.cashbackAmount = half;
-          if (amtInp) amtInp.value = String(half);
-          updateCheckoutTotalsUI(half);
-        });
-        document.getElementById('cbMaxBtn')?.addEventListener('click', () => {
-          state.cashbackAmount = maxAllowedCb;
-          if (amtInp) amtInp.value = String(maxAllowedCb);
-          updateCheckoutTotalsUI(maxAllowedCb);
-        });
+        document.getElementById('cbQuarterBtn')?.addEventListener('click', () => setChosenCb(Math.floor(maxAllowedCb * 0.25)));
+        document.getElementById('cbHalfBtn')?.addEventListener('click', () => setChosenCb(Math.floor(maxAllowedCb * 0.5)));
+        document.getElementById('cbMaxBtn')?.addEventListener('click', () => setChosenCb(maxAllowedCb));
       } else {
         const expectedEarn = cbCfg.percent > 0 ? Math.round((total * cbCfg.percent) / 100) : 0;
         const hasThreshold = cbCfg.minRedeem > 0;

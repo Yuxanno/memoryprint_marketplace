@@ -4641,9 +4641,6 @@ body.modal-open {
 }
 @media (max-width: 900px) {
   .mobile-admin-tabbar {
-    grid-template-columns: repeat(6, 1fr) !important;
-  }
-  .mobile-admin-tabbar .m-admin-tab span {
-    font-size: 10px;
+    grid-template-columns: repeat(5, 1fr) !important;
   }
 }
