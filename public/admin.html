@@ -12,7 +12,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Manrope:wght@400;600;700;800&family=Marck+Script&family=Montserrat:wght@600;700;800;900&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="/css/admin.css?v=18" />
+  <link rel="stylesheet" href="/css/admin.css?v=19" />
 </head>
 
 <body>
@@ -33,10 +33,16 @@
       </div>
     </div>
 
-    <button type="button" class="m-header-logout" id="mobileLogoutBtn" title="Выйти из кабинета">
-      <i data-lucide="log-out"></i>
-      <span>Выйти</span>
-    </button>
+    <div class="m-header-actions">
+      <button type="button" class="m-header-cb-btn" id="mobileCashbackQuickBtn" title="Настроить процент кешбека">
+        <i data-lucide="gift"></i>
+        <span id="mobileCashbackQuickVal">10%</span>
+      </button>
+      <button type="button" class="m-header-logout" id="mobileLogoutBtn" title="Выйти из кабинета">
+        <i data-lucide="log-out"></i>
+        <span>Выйти</span>
+      </button>
+    </div>
   </header>
 
   <!-- ОСНОВНОЙ ИНТЕРФЕЙС АДМИН-СТУДИИ -->
@@ -378,29 +384,44 @@
             </div>
 
             <!-- КАРТОЧКА 3: КЕШБЕК-ПРОГРАММА -->
-            <div class="settings-card" style="grid-column: 1 / -1;">
-              <div class="settings-card-head">
-                <div class="settings-card-ico" style="background: linear-gradient(135deg, #fff1f5, #ffe4ec); color: #d81b60;">
+            <div class="settings-card settings-cashback-card" id="adminCashbackCard" style="grid-column: 1 / -1;">
+              <div class="cb-admin-head">
+                <div class="cb-admin-ico">
                   <i data-lucide="gift"></i>
                 </div>
-                <div>
+                <div class="cb-admin-head-copy">
                   <h3>Кешбек-программа для клиентов</h3>
-                  <p>Кешбек начисляется автоматически после статуса «Выполнен», суммируется и никогда не сгорает</p>
+                  <p>Начисляется после статуса «Выполнен», суммируется и никогда не сгорает</p>
+                </div>
+              </div>
+
+              <div class="cb-admin-presets" id="adminCashbackPresets">
+                <span class="cb-admin-presets-lbl">Быстрый выбор процента:</span>
+                <div class="cb-admin-preset-row">
+                  <button type="button" class="cb-preset-chip" data-cb-preset="0">0%</button>
+                  <button type="button" class="cb-preset-chip" data-cb-preset="5">5%</button>
+                  <button type="button" class="cb-preset-chip" data-cb-preset="10">10%</button>
+                  <button type="button" class="cb-preset-chip" data-cb-preset="15">15%</button>
+                  <button type="button" class="cb-preset-chip" data-cb-preset="20">20%</button>
                 </div>
               </div>
 
               <div class="form-grid-admin">
                 <div class="field">
                   <label>Процент кешбека (%)</label>
-                  <input type="number" name="cashbackPercent" id="adminCashbackPercentInp" min="0" max="100" step="1" value="10" placeholder="10" />
+                  <div class="cb-stepper-input">
+                    <button type="button" class="cb-step-btn" id="cbPctMinusBtn" aria-label="Уменьшить на 1%">−</button>
+                    <input type="number" name="cashbackPercent" id="adminCashbackPercentInp" min="0" max="100" step="1" value="10" placeholder="10" inputmode="numeric" />
+                    <button type="button" class="cb-step-btn" id="cbPctPlusBtn" aria-label="Увеличить на 1%">+</button>
+                  </div>
                 </div>
                 <div class="field">
-                  <label>Порог списания кешбека (сум)</label>
-                  <input type="number" name="cashbackMinRedeem" id="adminCashbackMinRedeemInp" min="0" step="5000" value="100000" placeholder="100000" />
+                  <label>Минимальный порог списания (сум, 0 = без порога)</label>
+                  <input type="number" name="cashbackMinRedeem" id="adminCashbackMinRedeemInp" min="0" step="5000" value="0" placeholder="0" inputmode="numeric" />
                 </div>
               </div>
               <p style="margin: 10px 0 0; font-size: 12px; color: var(--ink-600); line-height: 1.5;">
-                По умолчанию клиент получает <strong>10%</strong> с каждого выполненного заказа. Когда на счёте накопится <strong>100 000 сум</strong> (или указанный порог), он сможет списать кешбек как скидку либо забрать товар бесплатно.
+                Если порог равен <strong>0</strong>, клиент может списать любую накопленную сумму (в пределах своего баланса и цены заказа) сразу при следующем заказе.
               </p>
             </div>
 
@@ -436,6 +457,10 @@
     <button type="button" class="m-admin-tab" data-tab="orders">
       <i data-lucide="shopping-bag"></i>
       <span>Заказы</span>
+    </button>
+    <button type="button" class="m-admin-tab" data-tab="settings">
+      <i data-lucide="sliders-horizontal"></i>
+      <span>Настройки</span>
     </button>
   </nav>
 
@@ -483,7 +508,7 @@
   </div>
 
   <script src="/vendor/lucide/lucide.min.js"></script>
-  <script src="/js/admin.js?v=26"></script>
+  <script src="/js/admin.js?v=27"></script>
 </body>
 
 </html>

@@ -4809,3 +4809,54 @@ body.is-product-detail .floating-socials {
 .acc-cb-hist-amt.minus {
   color: #be185d;
 }
+
+.co-cb-amount-box {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: #ffffff;
+  border: 1.5px solid #a7f3d0;
+  display: grid;
+  gap: 6px;
+}
+.co-cb-amt-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-700);
+}
+.co-cb-amt-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.co-cb-amt-inp {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1.5px solid #d1d5db;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink-950);
+  outline: none;
+}
+.co-cb-amt-inp:focus {
+  border-color: #059669;
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.14);
+}
+.co-cb-quick-btn {
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1.5px solid #d1fae5;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.co-cb-quick-btn.is-max {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}

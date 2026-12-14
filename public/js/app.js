@@ -44,13 +44,14 @@ const state = {
 
   favorites: [],
   cart: JSON.parse(localStorage.getItem('mp_cart_v1') || '[]'),
-  useCashback: false
+  useCashback: false,
+  cashbackAmount: null
 };
 
 function getCashbackSettings() {
   const s = state.settings || {};
   const rawPct = typeof s.cashbackPercent === 'number' && Number.isFinite(s.cashbackPercent) ? s.cashbackPercent : 10;
-  const rawMin = typeof s.cashbackMinRedeem === 'number' && Number.isFinite(s.cashbackMinRedeem) ? s.cashbackMinRedeem : 100000;
+  const rawMin = typeof s.cashbackMinRedeem === 'number' && Number.isFinite(s.cashbackMinRedeem) ? s.cashbackMinRedeem : 0;
   return {
     percent: Math.max(0, Math.min(100, rawPct)),
     minRedeem: Math.max(0, Math.round(rawMin))
@@ -61,14 +62,38 @@ function formatUzPhoneLive(raw) {
   let digits = String(raw || '').replace(/\D/g, '');
   if (!digits) return '';
   if (digits.startsWith('998')) digits = digits.slice(3);
-  else if (digits.startsWith('8') && digits.length > 9) digits = digits.slice(1);
+  else if ((digits.startsWith('8') || digits.startsWith('0')) && digits.length > 9) digits = digits.slice(1);
   digits = digits.slice(0, 9);
-  let out = '+998';
-  if (digits.length > 0) out += ` (${digits.slice(0, 2)}`;
-  if (digits.length >= 2) out += `) ${digits.slice(2, 5)}`;
-  if (digits.length >= 5) out += `-${digits.slice(5, 7)}`;
-  if (digits.length >= 7) out += `-${digits.slice(7, 9)}`;
+  if (!digits.length) return '';
+  let out = `+998 (${digits.slice(0, 2)}`;
+  if (digits.length > 2) out += `) ${digits.slice(2, 5)}`;
+  if (digits.length > 5) out += `-${digits.slice(5, 7)}`;
+  if (digits.length > 7) out += `-${digits.slice(7, 9)}`;
   return out;
+}
+
+function bindUzPhoneInput(el) {
+  if (!el || el.dataset.uzPhoneBound) return;
+  el.dataset.uzPhoneBound = '1';
+  el.setAttribute('maxlength', '19');
+  el.addEventListener('keydown', (e) => {
+    if (e.key !== 'Backspace') return;
+    const pos = el.selectionStart;
+    if (pos !== el.selectionEnd || pos == null || pos <= 0) return;
+    const val = el.value;
+    // Если курсор стоит сразу после скобки, дефиса или пробела — перепрыгиваем через них и удаляем предыдущую цифру
+    if (/[\s()\-]/.test(val[pos - 1])) {
+      e.preventDefault();
+      let p = pos - 1;
+      while (p > 0 && /[\s()\-]/.test(val[p - 1])) p--;
+      const nextVal = p > 0 ? val.slice(0, p - 1) + val.slice(pos) : '';
+      el.value = formatUzPhoneLive(nextVal);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
+  el.addEventListener('input', (e) => {
+    e.target.value = formatUzPhoneLive(e.target.value);
+  });
 }
 
 async function userApiFetch(url, options = {}) {
@@ -544,23 +569,6 @@ async function initApp() {
   window.addEventListener('popstate', () => {
     navigateTo(window.location.pathname, { skipPush: true });
   });
-
-function formatUzPhoneMask(rawValue) {
-  let digits = String(rawValue || '').replace(/\D/g, '');
-  if (!digits) return '';
-  if (digits.startsWith('998')) {
-    digits = digits.slice(3);
-  } else if (digits.startsWith('8') && digits.length > 9) {
-    digits = digits.slice(1);
-  }
-  digits = digits.slice(0, 9);
-  let out = '+998';
-  if (digits.length > 0) out += ` (${digits.slice(0, 2)}`;
-  if (digits.length >= 2) out += `) ${digits.slice(2, 5)}`;
-  if (digits.length >= 5) out += `-${digits.slice(5, 7)}`;
-  if (digits.length >= 7) out += `-${digits.slice(7, 9)}`;
-  return out;
-}
 
 function applyBootstrapPayload(data) {
   if (!data) return;
@@ -2574,60 +2582,148 @@ function renderCartModal() {
 
   const cbCfg = getCashbackSettings();
   const userBalance = Math.max(0, Math.round(Number(state.user?.cashbackBalance) || 0));
-  const canRedeem = Boolean(state.user) && total > 0 && userBalance >= cbCfg.minRedeem;
-  if (!canRedeem) state.useCashback = false;
+  const maxAllowedCb = Math.min(userBalance, total);
+  const canRedeem = Boolean(state.user) && total > 0 && userBalance > 0 && userBalance >= cbCfg.minRedeem;
+  if (!canRedeem) {
+    state.useCashback = false;
+    state.cashbackAmount = null;
+  }
 
-  const cashbackApplied = canRedeem && state.useCashback ? Math.min(userBalance, total) : 0;
-  const finalTotal = Math.max(0, total - cashbackApplied);
-  const expectedEarn = cbCfg.percent > 0 && finalTotal > 0 ? Math.round((finalTotal * cbCfg.percent) / 100) : 0;
+  let cashbackApplied = 0;
+  if (canRedeem && state.useCashback) {
+    if (state.cashbackAmount === null || state.cashbackAmount === undefined) {
+      state.cashbackAmount = maxAllowedCb;
+    }
+    cashbackApplied = Math.max(0, Math.min(Math.floor(Number(state.cashbackAmount) || 0), maxAllowedCb));
+    state.cashbackAmount = cashbackApplied;
+  }
+
+  const updateCheckoutTotalsUI = (applied) => {
+    const safeApplied = Math.max(0, Math.min(Math.floor(Number(applied) || 0), maxAllowedCb));
+    const finalSum = Math.max(0, total - safeApplied);
+    const earnSum = cbCfg.percent > 0 && finalSum > 0 ? Math.round((finalSum * cbCfg.percent) / 100) : 0;
+    const remBal = Math.max(0, userBalance - safeApplied);
+
+    if (safeApplied > 0) {
+      sumEl.innerHTML =
+        finalSum === 0
+          ? `<span style="text-decoration:line-through;opacity:0.48;font-size:13px;margin-right:6px;">${escapeHtml(formatPrice(total))}</span><span style="color:#059669;">0 сум · Бесплатно!</span>`
+          : `<span style="text-decoration:line-through;opacity:0.48;font-size:13px;margin-right:6px;">${escapeHtml(formatPrice(total))}</span>${escapeHtml(formatPrice(finalSum))}`;
+    } else {
+      sumEl.textContent = formatPrice(total);
+    }
+
+    const hintEl = document.getElementById('coCbDynamicHint');
+    if (hintEl) {
+      if (state.useCashback && safeApplied > 0) {
+        hintEl.innerHTML =
+          finalSum === 0
+            ? `<b style="color:#059669;">Товар бесплатно за счёт кешбека!</b> Останется на счёте: <b>${escapeHtml(formatPrice(remBal))}</b>`
+            : `Скидка <b>−${escapeHtml(formatPrice(safeApplied))}</b> · Останется на счёте: <b>${escapeHtml(formatPrice(remBal))}</b>${
+                earnSum > 0 ? ` · Начислим <b>+${escapeHtml(formatPrice(earnSum))}</b>` : ''
+              }`;
+      } else {
+        hintEl.innerHTML =
+          earnSum > 0
+            ? `✨ После выполнения заказа начислим <b>+${escapeHtml(formatPrice(earnSum))}</b> (${cbCfg.percent}%)`
+            : '';
+      }
+    }
+  };
 
   const cbBox = document.getElementById('checkoutCashbackBox');
   if (cbBox) {
     if (state.user && total > 0) {
       cbBox.style.display = 'block';
       if (canRedeem) {
-        const isFree = state.useCashback && finalTotal === 0;
         cbBox.innerHTML = `
           <label class="co-cb-toggle ${state.useCashback ? 'is-active' : ''}">
             <input type="checkbox" id="useCashbackToggle" ${state.useCashback ? 'checked' : ''} />
             <div class="co-cb-info">
               <strong><i data-lucide="gift"></i> Использовать кешбек</strong>
-              <span>Доступно: <b>${escapeHtml(formatPrice(userBalance))}</b>${
-                state.useCashback
-                  ? isFree
-                    ? ` · <b style="color:#059669;">Товар бесплатно!</b>`
-                    : ` · Скидка <b>−${escapeHtml(formatPrice(cashbackApplied))}</b>`
-                  : ` · Спишется до ${escapeHtml(formatPrice(Math.min(userBalance, total)))}`
-              }</span>
+              <span>На вашем счёте: <b>${escapeHtml(formatPrice(userBalance))}</b> · макс. для этого заказа: <b>${escapeHtml(formatPrice(maxAllowedCb))}</b></span>
             </div>
             <span class="co-switch" aria-hidden="true"></span>
           </label>
           ${
-            expectedEarn > 0
-              ? `<div class="co-cb-earn-hint">✨ После выполнения начислим <b>+${escapeHtml(formatPrice(expectedEarn))}</b> (${cbCfg.percent}%)</div>`
+            state.useCashback
+              ? `<div class="co-cb-amount-box">
+                  <label for="cashbackAmountInp" class="co-cb-amt-lbl">Сколько списать из кешбека (сум):</label>
+                  <div class="co-cb-amt-row">
+                    <input
+                      type="text"
+                      inputmode="numeric"
+                      id="cashbackAmountInp"
+                      class="co-cb-amt-inp"
+                      value="${cashbackApplied}"
+                      placeholder="0"
+                      autocomplete="off"
+                    />
+                    <button type="button" class="co-cb-quick-btn" id="cbHalfBtn">50%</button>
+                    <button type="button" class="co-cb-quick-btn is-max" id="cbMaxBtn">Макс</button>
+                  </div>
+                </div>`
               : ''
           }
+          <div class="co-cb-earn-hint" id="coCbDynamicHint"></div>
         `;
         document.getElementById('useCashbackToggle')?.addEventListener('change', (ev) => {
           state.useCashback = Boolean(ev.target.checked);
+          state.cashbackAmount = state.useCashback ? maxAllowedCb : null;
           renderCartModal();
         });
+        const amtInp = document.getElementById('cashbackAmountInp');
+        if (amtInp) {
+          amtInp.addEventListener('input', (ev) => {
+            const digitsOnly = String(ev.target.value || '').replace(/\D/g, '');
+            const rawNum = digitsOnly ? parseInt(digitsOnly, 10) : 0;
+            const clamped = Math.max(0, Math.min(rawNum, maxAllowedCb));
+            state.cashbackAmount = clamped;
+            if (String(clamped) !== ev.target.value) {
+              ev.target.value = digitsOnly ? String(clamped) : '';
+            }
+            updateCheckoutTotalsUI(clamped);
+          });
+          amtInp.addEventListener('blur', (ev) => {
+            const clamped = Math.max(0, Math.min(Number(state.cashbackAmount) || 0, maxAllowedCb));
+            state.cashbackAmount = clamped;
+            ev.target.value = String(clamped);
+            updateCheckoutTotalsUI(clamped);
+          });
+        }
+        document.getElementById('cbHalfBtn')?.addEventListener('click', () => {
+          const half = Math.max(0, Math.floor(maxAllowedCb / 2));
+          state.cashbackAmount = half;
+          if (amtInp) amtInp.value = String(half);
+          updateCheckoutTotalsUI(half);
+        });
+        document.getElementById('cbMaxBtn')?.addEventListener('click', () => {
+          state.cashbackAmount = maxAllowedCb;
+          if (amtInp) amtInp.value = String(maxAllowedCb);
+          updateCheckoutTotalsUI(maxAllowedCb);
+        });
       } else {
-        const pct = cbCfg.minRedeem > 0 ? Math.min(100, Math.round((userBalance / cbCfg.minRedeem) * 100)) : 0;
-        const left = Math.max(0, cbCfg.minRedeem - userBalance);
+        const expectedEarn = cbCfg.percent > 0 ? Math.round((total * cbCfg.percent) / 100) : 0;
+        const hasThreshold = cbCfg.minRedeem > 0;
+        const pct = hasThreshold ? Math.min(100, Math.round((userBalance / cbCfg.minRedeem) * 100)) : 0;
+        const left = hasThreshold ? Math.max(0, cbCfg.minRedeem - userBalance) : 0;
         cbBox.innerHTML = `
           <div class="co-cb-progress-card">
             <div class="co-cb-prog-top">
               <span><i data-lucide="gift"></i> Ваш кешбек: <b>${escapeHtml(formatPrice(userBalance))}</b></span>
-              <em>цель ${escapeHtml(formatPrice(cbCfg.minRedeem))}</em>
+              ${hasThreshold ? `<em>порог ${escapeHtml(formatPrice(cbCfg.minRedeem))}</em>` : `<em>${cbCfg.percent}% с заказа</em>`}
             </div>
-            <div class="co-cb-bar"><span style="width:${pct}%"></span></div>
+            ${hasThreshold ? `<div class="co-cb-bar"><span style="width:${pct}%"></span></div>` : ''}
             <div class="co-cb-prog-foot">
               ${
                 expectedEarn > 0
                   ? `После выполнения заказа начислим <b>+${escapeHtml(formatPrice(expectedEarn))}</b> (${cbCfg.percent}%). `
                   : ''
-              }До скидки или бесплатного товара осталось <b>${escapeHtml(formatPrice(left))}</b>.
+              }${
+                hasThreshold
+                  ? `До списания осталось <b>${escapeHtml(formatPrice(left))}</b>.`
+                  : 'Накопленный кешбек можно использовать при следующем заказе на любую сумму.'
+              }
             </div>
           </div>
         `;
@@ -2638,14 +2734,7 @@ function renderCartModal() {
     }
   }
 
-  if (cashbackApplied > 0) {
-    sumEl.innerHTML =
-      finalTotal === 0
-        ? `<span style="text-decoration:line-through;opacity:0.48;font-size:13px;margin-right:6px;">${escapeHtml(formatPrice(total))}</span><span style="color:#059669;">0 сум · Бесплатно!</span>`
-        : `<span style="text-decoration:line-through;opacity:0.48;font-size:13px;margin-right:6px;">${escapeHtml(formatPrice(total))}</span>${escapeHtml(formatPrice(finalTotal))}`;
-  } else {
-    sumEl.textContent = formatPrice(total);
-  }
+  updateCheckoutTotalsUI(cashbackApplied);
   const { hasPdf } = getCartPdfState();
   if (hasPdf) {
     // Если в корзине есть PDF формат — сразу автоматически выбирается Telegram!
@@ -2771,22 +2860,7 @@ function openCustomProductModal(productId) {
   modal.querySelector('#closeCustomProdModalBtn')?.addEventListener('click', closeModal);
 
   const phoneInp = modal.querySelector('#cpPhone');
-  phoneInp?.addEventListener('input', (e) => {
-    let digits = String(e.target.value || '').replace(/\D/g, '');
-    if (digits.startsWith('998')) digits = digits.slice(3);
-    else if (digits.startsWith('8') && digits.length > 9) digits = digits.slice(1);
-    digits = digits.slice(0, 9);
-    if (!digits) {
-      e.target.value = '';
-      return;
-    }
-    let out = '+998';
-    if (digits.length > 0) out += ` (${digits.slice(0, 2)}`;
-    if (digits.length >= 2) out += `) ${digits.slice(2, 5)}`;
-    if (digits.length >= 5) out += `-${digits.slice(5, 7)}`;
-    if (digits.length >= 7) out += `-${digits.slice(7, 9)}`;
-    e.target.value = out;
-  });
+  bindUzPhoneInput(phoneInp);
 
   modal.querySelector('#customProductOrderForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2968,6 +3042,10 @@ async function submitOrder(forceTelegram = false) {
   }
 
   const totalAmount = state.cart.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 1), 0);
+  const chosenCbAmt =
+    state.useCashback && Number(state.cashbackAmount) > 0
+      ? Math.max(0, Math.min(Math.floor(Number(state.cashbackAmount)), totalAmount, Math.floor(Number(state.user?.cashbackBalance) || 0)))
+      : 0;
   const payload = {
     customerName: name,
     phone,
@@ -2984,7 +3062,8 @@ async function submitOrder(forceTelegram = false) {
       qty: c.qty
     })),
     totalAmount,
-    useCashback: Boolean(state.useCashback),
+    useCashback: chosenCbAmt > 0,
+    cashbackAmount: chosenCbAmt,
     channel: allPdf ? pdfCh : isCustomDesign ? 'telegram' : 'site'
   };
 
@@ -3011,6 +3090,7 @@ async function submitOrder(forceTelegram = false) {
 
     state.cart = [];
     state.useCashback = false;
+    state.cashbackAmount = null;
     saveCart();
     document.getElementById('checkoutForm').reset();
     document.getElementById('cartModal').classList.remove('open');
@@ -3113,13 +3193,10 @@ function bindStaticEvents() {
   document.getElementById('submitViaTelegramBtn')?.addEventListener('click', () => submitOrder(true));
 
   const orderPhoneEl = document.getElementById('orderPhone');
-  orderPhoneEl?.addEventListener('input', (e) => {
-    const formatted = formatUzPhoneMask(e.target.value);
-    if (formatted) e.target.value = formatted;
-  });
+  bindUzPhoneInput(orderPhoneEl);
   orderPhoneEl?.addEventListener('focus', (e) => {
     if (!e.target.value.trim()) {
-      e.target.value = '+998 ';
+      e.target.value = '+998 (';
     }
   });
 
@@ -3845,8 +3922,8 @@ function bindAuthEvents() {
     }, 280);
   });
 
+  bindUzPhoneInput(regPhoneInp);
   regPhoneInp?.addEventListener('input', (e) => {
-    e.target.value = formatUzPhoneLive(e.target.value);
     const val = e.target.value;
     const digits = val.replace(/\D/g, '');
     clearTimeout(phoneCheckTimer);
@@ -4039,9 +4116,10 @@ function renderAccountPage(isLoadingOrders = false) {
   const cbCfg = getCashbackSettings();
   const cbBalance = Math.max(0, Math.round(Number(u.cashbackBalance) || 0));
   const cbHistory = Array.isArray(u.cashbackHistory) ? u.cashbackHistory : [];
-  const cbUnlocked = cbBalance >= cbCfg.minRedeem;
-  const cbPct = cbCfg.minRedeem > 0 ? Math.min(100, Math.round((cbBalance / cbCfg.minRedeem) * 100)) : 100;
-  const cbLeft = Math.max(0, cbCfg.minRedeem - cbBalance);
+  const cbHasMin = cbCfg.minRedeem > 0;
+  const cbUnlocked = cbBalance > 0 && cbBalance >= cbCfg.minRedeem;
+  const cbPct = cbHasMin ? Math.min(100, Math.round((cbBalance / cbCfg.minRedeem) * 100)) : cbBalance > 0 ? 100 : 0;
+  const cbLeft = cbHasMin ? Math.max(0, cbCfg.minRedeem - cbBalance) : 0;
 
   const tgUser = (state.settings.telegram || 'memoryprint_uz').replace(/^@/, '');
   const tabTitles = {
@@ -4199,23 +4277,35 @@ function renderAccountPage(isLoadingOrders = false) {
             <div class="acc-cb-balance">${escapeHtml(formatPrice(cbBalance))}</div>
           </div>
           <span class="acc-cb-status-pill">
-            ${cbUnlocked ? '✨ Доступно к списанию' : `До цели: ${escapeHtml(formatPrice(cbLeft))}`}
+            ${
+              cbUnlocked
+                ? '✨ Доступно к списанию'
+                : cbHasMin
+                  ? `До порога: ${escapeHtml(formatPrice(cbLeft))}`
+                  : 'Начисляем с заказов'
+            }
           </span>
         </div>
 
-        <div class="acc-cb-progress-wrap">
-          <div class="acc-cb-progress-bar"><span style="width:${cbPct}%"></span></div>
-          <div class="acc-cb-progress-meta">
-            <span>Накоплено ${cbPct}%</span>
-            <span>Порог списания: ${escapeHtml(formatPrice(cbCfg.minRedeem))}</span>
-          </div>
-        </div>
+        ${
+          cbHasMin
+            ? `<div class="acc-cb-progress-wrap">
+                <div class="acc-cb-progress-bar"><span style="width:${cbPct}%"></span></div>
+                <div class="acc-cb-progress-meta">
+                  <span>Накоплено ${cbPct}%</span>
+                  <span>Порог списания: ${escapeHtml(formatPrice(cbCfg.minRedeem))}</span>
+                </div>
+              </div>`
+            : ''
+        }
 
         <p class="acc-cb-desc">
           ${
             cbUnlocked
-              ? 'Поздравляем! Вы накопили нужную сумму — при следующем заказе просто включите переключатель «Использовать кешбек» в корзине, чтобы получить скидку или забрать товар бесплатно.'
-              : `После каждого выполненного заказа на ваш аккаунт автоматически начисляется <b>${cbCfg.percent}%</b>. Кешбек суммируется и никогда не сгорает — накопите <b>${escapeHtml(formatPrice(cbCfg.minRedeem))}</b>, чтобы оплатить следующий заказ со скидкой или забрать товар бесплатно!`
+              ? 'Вы можете списать любую сумму из вашего кешбека при следующем заказе — как скидку или оплатить товар полностью бесплатно. Остаток сохранится на счёте.'
+              : cbHasMin
+                ? `После каждого выполненного заказа начисляется <b>${cbCfg.percent}%</b>. Кешбек суммируется и никогда не сгорает — накопите <b>${escapeHtml(formatPrice(cbCfg.minRedeem))}</b>, чтобы оплатить заказ со скидкой или забрать товар бесплатно!`
+                : `После каждого выполненного заказа на ваш аккаунт автоматически начисляется <b>${cbCfg.percent}%</b>. Кешбек суммируется, никогда не сгорает и доступен для скидки или бесплатного товара на любую сумму!`
           }
         </p>
 
@@ -4384,8 +4474,14 @@ function renderAccountPage(isLoadingOrders = false) {
             <span><i data-lucide="gift"></i> Кешбек (${cbCfg.percent}%)</span>
             <strong>${escapeHtml(formatPrice(cbBalance))}</strong>
           </div>
-          <div class="acc-cb-sb-bar"><span style="width:${cbPct}%"></span></div>
-          <small>${cbUnlocked ? 'Можно использовать при заказе!' : `Ещё ${escapeHtml(formatPrice(cbLeft))} до списания`}</small>
+          ${cbHasMin ? `<div class="acc-cb-sb-bar"><span style="width:${cbPct}%"></span></div>` : ''}
+          <small>${
+            cbUnlocked
+              ? 'Можно списать любую сумму при заказе!'
+              : cbHasMin
+                ? `Ещё ${escapeHtml(formatPrice(cbLeft))} до списания`
+                : `Начисляем ${cbCfg.percent}% после выполнения заказа`
+          }</small>
         </button>
 
         ${
@@ -4493,9 +4589,7 @@ function renderAccountPage(isLoadingOrders = false) {
   });
 
   const profPhone = root.querySelector('#accProfPhone');
-  profPhone?.addEventListener('input', (e) => {
-    e.target.value = formatUzPhoneLive(e.target.value);
-  });
+  bindUzPhoneInput(profPhone);
 
   root.querySelector('#accProfileForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();

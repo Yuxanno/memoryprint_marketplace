@@ -176,16 +176,36 @@ function formatUzPhoneMask(rawValue) {
   if (!digits) return '';
   if (digits.startsWith('998')) {
     digits = digits.slice(3);
-  } else if (digits.startsWith('8') && digits.length > 9) {
+  } else if ((digits.startsWith('8') || digits.startsWith('0')) && digits.length > 9) {
     digits = digits.slice(1);
   }
   digits = digits.slice(0, 9);
-  let out = '+998';
-  if (digits.length > 0) out += ` (${digits.slice(0, 2)}`;
-  if (digits.length >= 2) out += `) ${digits.slice(2, 5)}`;
-  if (digits.length >= 5) out += `-${digits.slice(5, 7)}`;
-  if (digits.length >= 7) out += `-${digits.slice(7, 9)}`;
+  if (!digits.length) return '';
+  let out = `+998 (${digits.slice(0, 2)}`;
+  if (digits.length > 2) out += `) ${digits.slice(2, 5)}`;
+  if (digits.length > 5) out += `-${digits.slice(5, 7)}`;
+  if (digits.length > 7) out += `-${digits.slice(7, 9)}`;
   return out;
+}
+
+function bindAdminUzPhoneInput(el) {
+  if (!el || el.dataset.uzPhoneBound) return;
+  el.dataset.uzPhoneBound = '1';
+  el.setAttribute('maxlength', '19');
+  el.addEventListener('keydown', (e) => {
+    if (e.key !== 'Backspace') return;
+    const pos = el.selectionStart;
+    if (pos !== el.selectionEnd || pos == null || pos <= 0) return;
+    const val = el.value;
+    if (/[\s()\-]/.test(val[pos - 1])) {
+      e.preventDefault();
+      let p = pos - 1;
+      while (p > 0 && /[\s()\-]/.test(val[p - 1])) p--;
+      const nextVal = p > 0 ? val.slice(0, p - 1) + val.slice(pos) : '';
+      el.value = formatUzPhoneMask(nextVal);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
 }
 
 function refreshAdminIcons() {
@@ -2536,13 +2556,24 @@ function populateSettingsForm() {
     } else if (el.name === 'cashbackPercent') {
       el.value = s.cashbackPercent !== undefined && s.cashbackPercent !== null ? s.cashbackPercent : 10;
     } else if (el.name === 'cashbackMinRedeem') {
-      el.value = s.cashbackMinRedeem !== undefined && s.cashbackMinRedeem !== null ? s.cashbackMinRedeem : 100000;
+      el.value = s.cashbackMinRedeem !== undefined && s.cashbackMinRedeem !== null ? s.cashbackMinRedeem : 0;
     } else if (s[el.name] !== undefined) {
       el.value = s[el.name];
     }
   });
 
+  syncAdminCashbackUI();
   renderLiveHeroPreviewFromForm();
+}
+
+function syncAdminCashbackUI() {
+  const pctInp = document.getElementById('adminCashbackPercentInp');
+  const val = Math.max(0, Math.min(100, Number(pctInp?.value ?? adminState.data?.settings?.cashbackPercent ?? 10) || 0));
+  const mobBadge = document.getElementById('mobileCashbackQuickVal');
+  if (mobBadge) mobBadge.textContent = `${val}%`;
+  document.querySelectorAll('#adminCashbackPresets [data-cb-preset]').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.cbPreset) === val);
+  });
 }
 
 function autoSizeTextarea(el) {
@@ -2758,14 +2789,38 @@ document.addEventListener('DOMContentLoaded', () => {
   // Живая студия главной страницы и слоганов + автоформат телефона +998 (xx) xxx-xx-xx
   const settingsForm = document.getElementById('settingsForm');
   const adminPhoneInp = document.getElementById('adminPhoneMaskInp');
+  bindAdminUzPhoneInput(adminPhoneInp);
   adminPhoneInp?.addEventListener('input', (e) => {
     const formatted = formatUzPhoneMask(e.target.value);
-    if (formatted) e.target.value = formatted;
+    e.target.value = formatted;
     const digitsOnly = String(e.target.value || '').replace(/\D/g, '');
     const waHidden = document.getElementById('adminWhatsappAutoInp');
     if (waHidden && digitsOnly.length >= 9) {
       waHidden.value = digitsOnly.startsWith('998') ? digitsOnly : `998${digitsOnly.slice(-9)}`;
     }
+  });
+
+  // Быстрое переключение процента кешбека (удобно с телефона и ПК)
+  const cbPctInp = document.getElementById('adminCashbackPercentInp');
+  const setCbPct = (next) => {
+    if (!cbPctInp) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(next) || 0)));
+    cbPctInp.value = String(clamped);
+    syncAdminCashbackUI();
+  };
+  cbPctInp?.addEventListener('input', syncAdminCashbackUI);
+  document.getElementById('cbPctMinusBtn')?.addEventListener('click', () => setCbPct((Number(cbPctInp?.value) || 0) - 1));
+  document.getElementById('cbPctPlusBtn')?.addEventListener('click', () => setCbPct((Number(cbPctInp?.value) || 0) + 1));
+  document.getElementById('adminCashbackPresets')?.addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-cb-preset]');
+    if (!chip) return;
+    setCbPct(chip.dataset.cbPreset);
+  });
+  document.getElementById('mobileCashbackQuickBtn')?.addEventListener('click', () => {
+    switchTab('settings');
+    setTimeout(() => {
+      document.getElementById('adminCashbackCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
   });
 
   settingsForm?.addEventListener('input', renderLiveHeroPreviewFromForm);
@@ -2806,7 +2861,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (el.type === 'checkbox') payload[el.name] = el.checked;
       else if (el.type === 'number') {
         const n = Number(el.value);
-        payload[el.name] = Number.isFinite(n) ? n : el.name === 'cashbackPercent' ? 10 : 100000;
+        payload[el.name] = Number.isFinite(n) ? n : el.name === 'cashbackPercent' ? 10 : 0;
       } else payload[el.name] = el.value.trim();
     });
     const phoneDigits = String(payload.phoneDisplay || '').replace(/\D/g, '');

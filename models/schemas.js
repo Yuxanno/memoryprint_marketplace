@@ -266,7 +266,7 @@ const SettingsSchema = new mongoose.Schema(
       default: 'г. Бухара · Быстрая доставка курьером и почтой по всем регионам Узбекистана'
     },
     cashbackPercent: { type: Number, default: 10 },
-    cashbackMinRedeem: { type: Number, default: 100000 }
+    cashbackMinRedeem: { type: Number, default: 0 }
   },
   { timestamps: true }
 );

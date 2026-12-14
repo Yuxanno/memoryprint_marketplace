@@ -13,7 +13,7 @@ const defaultSettings = {
   city: 'г. Бухара',
   workingHours: 'Ежедневно 09:00–20:00',
   cashbackPercent: 10,
-  cashbackMinRedeem: 100000
+  cashbackMinRedeem: 0
 };
 
 let isMongoConnected = false;
@@ -354,7 +354,7 @@ async function getCashbackConfig() {
     : 10;
   const rawMin = s && typeof s.cashbackMinRedeem === 'number' && Number.isFinite(s.cashbackMinRedeem)
     ? s.cashbackMinRedeem
-    : 100000;
+    : 0;
   return {
     percent: Math.max(0, Math.min(100, Math.round(rawPercent * 100) / 100)),
     minRedeem: Math.max(0, Math.round(rawMin))
@@ -591,7 +591,7 @@ async function saveSettings(payload) {
   }
   if (clean.cashbackMinRedeem !== undefined) {
     const num = Number(clean.cashbackMinRedeem);
-    clean.cashbackMinRedeem = Number.isFinite(num) ? Math.max(0, Math.round(num)) : 100000;
+    clean.cashbackMinRedeem = Number.isFinite(num) ? Math.max(0, Math.round(num)) : 0;
   }
   return await Settings.findOneAndUpdate({ key: 'main' }, clean, { upsert: true, new: true }).lean();
 }
