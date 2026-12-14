@@ -2432,10 +2432,7 @@ function getCartPdfState() {
   };
 }
 
-function syncOrderModeUI(isCustom) {
-  const customCheck = document.getElementById('orderIsCustom');
-  if (customCheck) customCheck.checked = Boolean(isCustom);
-
+function syncOrderModeUI() {
   const { hasPdf, allPdf } = getCartPdfState();
   const pdfCh = state.pdfChannel || 'telegram';
 
@@ -2445,7 +2442,6 @@ function syncOrderModeUI(isCustom) {
   const physFields = document.getElementById('physicalDeliveryFields');
   const cityWrap = document.getElementById('orderCityFieldWrap');
   const delivWrap = document.getElementById('orderDeliveryFieldWrap');
-  const designToggleWrap = document.getElementById('coDesignToggleWrap');
   const citySel = document.getElementById('orderCity');
   const delivSel = document.getElementById('orderDelivery');
   const step2Label = document.getElementById('checkoutStep2Label');
@@ -2471,13 +2467,11 @@ function syncOrderModeUI(isCustom) {
     if (physFields) physFields.style.display = 'none';
     if (cityWrap) cityWrap.style.display = 'none';
     if (delivWrap) delivWrap.style.display = 'none';
-    if (designToggleWrap) designToggleWrap.style.display = 'none';
     if (step2Label) step2Label.textContent = 'Куда отправить PDF';
   } else {
     if (physFields) physFields.style.display = '';
     if (cityWrap) cityWrap.style.display = '';
     if (delivWrap) delivWrap.style.display = '';
-    if (designToggleWrap) designToggleWrap.style.display = '';
     if (step2Label) step2Label.textContent = 'Детали заказа';
     if (citySel && citySel.value === 'Только онлайн (PDF формат)') {
       citySel.value = 'г. Бухара';
@@ -2493,18 +2487,16 @@ function syncOrderModeUI(isCustom) {
   if (submitTxt) {
     if (allPdf) {
       submitTxt.textContent = pdfCh === 'whatsapp' ? 'Получить PDF в WhatsApp' : 'Получить PDF в Telegram';
-    } else if (isCustom) {
-      submitTxt.textContent = 'Отправить заказ в ТГ-бот';
     } else {
       submitTxt.textContent = 'Подтвердить заказ';
     }
   }
   if (primaryBtn) {
-    primaryBtn.classList.toggle('tg-active-submit', Boolean(allPdf ? pdfCh === 'telegram' : isCustom));
+    primaryBtn.classList.toggle('tg-active-submit', Boolean(allPdf && pdfCh === 'telegram'));
     primaryBtn.classList.toggle('wa-active-submit', Boolean(allPdf && pdfCh === 'whatsapp'));
   }
   if (tgSecondaryBtn) {
-    tgSecondaryBtn.style.display = allPdf || isCustom ? 'none' : 'inline-flex';
+    tgSecondaryBtn.style.display = allPdf ? 'none' : 'inline-flex';
   }
 }
 
@@ -2538,7 +2530,6 @@ function renderCartModal() {
   const sumEl = document.getElementById('cartTotalSum');
   const countPill = document.getElementById('checkoutItemsCountPill');
   const clearBtn = document.getElementById('clearCartAllBtn');
-  const customCheck = document.getElementById('orderIsCustom');
   if (!listEl || !sumEl) return;
 
   const totalCount = state.cart.reduce((s, i) => s + (Number(i.qty) || 1), 0);
@@ -2562,13 +2553,11 @@ function renderCartModal() {
   }
 
   let total = 0;
-  let hasCustom = false;
 
   listEl.innerHTML = state.cart
     .map((item, idx) => {
       const line = (Number(item.price) || 0) * (Number(item.qty) || 1);
       total += line;
-      if (item.isCustomOnly) hasCustom = true;
 
       return `
         <div class="cart-item-card">
@@ -2764,15 +2753,7 @@ function renderCartModal() {
   }
 
   updateCheckoutTotalsUI(cashbackApplied);
-  const { hasPdf } = getCartPdfState();
-  if (hasPdf) {
-    // Если в корзине есть PDF формат — сразу автоматически выбирается Telegram!
-    syncOrderModeUI(true);
-  } else if (hasCustom && customCheck && !customCheck.dataset.touched) {
-    syncOrderModeUI(true);
-  } else if (customCheck) {
-    syncOrderModeUI(customCheck.checked);
-  }
+  syncOrderModeUI();
   syncCheckoutSubmitState();
   refreshIcons();
 }
@@ -2928,8 +2909,8 @@ function openCustomProductModal(productId) {
       phone,
       telegram: tg,
       city,
-      deliveryMethod: 'Индивидуальный расчёт',
-      isCustomDesign: true,
+      deliveryMethod: 'Уточнить с менеджером',
+      isCustomDesign: false,
       customDetails: detailLines.join('\n'),
       items: [
         {
@@ -2966,7 +2947,6 @@ function openCartModal(prefillTopic = '') {
     return;
   }
   const modal = document.getElementById('cartModal');
-  const customCheck = document.getElementById('orderIsCustom');
   const notesEl = document.getElementById('orderNotes');
 
   // Автоподстановка данных профиля в форму заказа
@@ -2985,19 +2965,11 @@ function openCartModal(prefillTopic = '') {
     }
   }
 
-  if (prefillTopic) {
-    if (customCheck) {
-      customCheck.checked = true;
-      customCheck.dataset.touched = '1';
-    }
-    syncOrderModeUI(true);
-    if (notesEl && !notesEl.value.includes(prefillTopic)) {
-      notesEl.value = `${prefillTopic}`;
-    }
-  } else if (customCheck) {
-    syncOrderModeUI(customCheck.checked);
+  if (prefillTopic && notesEl && !notesEl.value.includes(prefillTopic)) {
+    notesEl.value = `${prefillTopic}`;
   }
 
+  syncOrderModeUI();
   renderCartModal();
   modal.classList.add('open');
   refreshIcons();
@@ -3031,15 +3003,11 @@ function buildTelegramOrderLink(orderData, orderNumber) {
     }
   }
 
-  if (orderData.isCustomDesign) {
-    const { hasPdf, allPdf } = getCartPdfState();
-    if (allPdf) {
-      lines.push('\nФормат заказа: Электронные PDF-файлы (отправить готовые PDF в этот чат Telegram)');
-    } else if (hasPdf) {
-      lines.push('\nФормат заказа: В заказе есть электронные PDF-файлы + печатная продукция');
-    } else {
-      lines.push('\nИндивидуальный дизайн: Да (пришлю фото / макет в этом чате)');
-    }
+  const { hasPdf, allPdf } = getCartPdfState();
+  if (allPdf) {
+    lines.push('\nФормат заказа: Электронные PDF-файлы (отправить готовые PDF в этот чат Telegram)');
+  } else if (hasPdf) {
+    lines.push('\nФормат заказа: В заказе есть электронные PDF-файлы + печатная продукция');
   }
   if (orderData.customDetails) {
     lines.push(`Пожелания: ${orderData.customDetails}`);
@@ -3056,7 +3024,7 @@ async function submitOrder(forceTelegram = false) {
   const { hasPdf, allPdf } = getCartPdfState();
   const pdfCh = state.pdfChannel || 'telegram';
   const tgHandle = normalizeTelegramHandle(document.getElementById('orderTelegramHandle')?.value || '');
-  const isCustomDesign = forceTelegram || allPdf || document.getElementById('orderIsCustom').checked;
+  const isCustomDesign = false;
   const rawNotes = document.getElementById('orderNotes').value.trim();
   const customDetails = [
     hasPdf ? `PDF отправка: ${pdfCh === 'whatsapp' ? 'WhatsApp' : 'Telegram'}${tgHandle ? ` (${tgHandle})` : ''}` : '',
@@ -3104,7 +3072,7 @@ async function submitOrder(forceTelegram = false) {
     totalAmount,
     useCashback: chosenCbAmt > 0,
     cashbackAmount: chosenCbAmt,
-    channel: allPdf ? pdfCh : isCustomDesign ? 'telegram' : 'site'
+    channel: allPdf ? pdfCh : forceTelegram ? 'telegram' : 'site'
   };
 
   try {
@@ -3140,9 +3108,7 @@ async function submitOrder(forceTelegram = false) {
       showToast(`Заявка ${orderNum} сохранена! Открываем Telegram`);
       window.open(tgLink, '_blank', 'noopener');
     } else if (allPdf && pdfCh === 'whatsapp') {
-      showToast(`PDF-заявка ${orderNum} принята и отправлена в ТГ-бот!`);
-    } else if (isCustomDesign) {
-      showToast(`Заказ ${orderNum} принят и отправлен в ТГ-бот!`);
+      showToast(`PDF-заявка ${orderNum} принята!`);
     } else {
       showToast(`Спасибо! Заказ ${orderNum} принят`);
     }
@@ -3196,25 +3162,11 @@ function bindStaticEvents() {
   document.getElementById('heroCustomTgBtn')?.addEventListener('click', () => openCartModal('Индивидуальный дизайн'));
   document.getElementById('contactsOpenCustomModalBtn')?.addEventListener('click', () => openCartModal('Индивидуальный макет с фото / логотипом'));
 
-  document.getElementById('orderIsCustom')?.addEventListener('change', (e) => {
-    e.target.dataset.touched = '1';
-    syncOrderModeUI(e.target.checked);
-  });
-
-  document.getElementById('orderModeSwitcher')?.addEventListener('click', (e) => {
-    const card = e.target.closest('[data-order-mode]');
-    if (!card) return;
-    const isCustom = card.dataset.orderMode === 'custom_tg';
-    const customCheck = document.getElementById('orderIsCustom');
-    if (customCheck) customCheck.dataset.touched = '1';
-    syncOrderModeUI(isCustom);
-  });
-
   document.getElementById('pdfChannelSwitch')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-pdf-ch]');
     if (!btn) return;
     state.pdfChannel = btn.dataset.pdfCh;
-    syncOrderModeUI(document.getElementById('orderIsCustom')?.checked || false);
+    syncOrderModeUI();
   });
 
   document.getElementById('clearCartAllBtn')?.addEventListener('click', () => {

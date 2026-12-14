@@ -2145,16 +2145,12 @@ function renderOrdersTable() {
 
   const isActiveOrder = (o) => o.status !== 'completed' && o.status !== 'cancelled';
   const activeOrders = allOrders.filter(isActiveOrder);
-  const customCount = activeOrders.filter((o) => Boolean(o.isCustomDesign)).length;
-  const regularCount = activeOrders.length - customCount;
   const newCount = allOrders.filter((o) => o.status === 'new').length;
   const completedCount = allOrders.filter((o) => o.status === 'completed').length;
 
   const filters = [
     { id: 'all', label: 'Все', count: allOrders.length },
     { id: 'active', label: 'Активные', count: activeOrders.length },
-    { id: 'custom', label: 'Свой дизайн', count: customCount, cls: 'is-custom-chip' },
-    { id: 'regular', label: 'Обычные', count: regularCount },
     { id: 'new', label: 'Новые', count: newCount },
     { id: 'completed', label: 'Выполненные', count: completedCount }
   ];
@@ -2208,8 +2204,6 @@ function renderOrdersTable() {
     }
     if (adminState.orderFilter === 'active') return isActiveOrder(o);
     if (adminState.orderFilter === 'completed') return o.status === 'completed';
-    if (adminState.orderFilter === 'custom') return isActiveOrder(o) && Boolean(o.isCustomDesign);
-    if (adminState.orderFilter === 'regular') return isActiveOrder(o) && !o.isCustomDesign;
     if (adminState.orderFilter === 'new') return o.status === 'new';
     return true;
   });
@@ -2217,8 +2211,6 @@ function renderOrdersTable() {
   const ts = (o) => (o.createdAt ? new Date(o.createdAt).getTime() : 0);
   if (adminState.orderSort === 'oldest') {
     orders = [...orders].sort((a, b) => ts(a) - ts(b));
-  } else if (adminState.orderSort === 'custom_first') {
-    orders = [...orders].sort((a, b) => Number(Boolean(b.isCustomDesign)) - Number(Boolean(a.isCustomDesign)) || ts(b) - ts(a));
   } else if (adminState.orderSort === 'amount_desc') {
     orders = [...orders].sort((a, b) => (Number(b.totalAmount) || 0) - (Number(a.totalAmount) || 0));
   } else if (adminState.orderSort === 'amount_asc') {
@@ -2256,7 +2248,6 @@ function renderOrdersTable() {
 
   grid.innerHTML = pageOrders
     .map((o) => {
-      const isCustom = Boolean(o.isCustomDesign);
       const st = o.status || 'new';
       const stObj = ORDER_STATUSES.find((s) => s.id === st) || ORDER_STATUSES[0];
       const dateStr = o.createdAt
@@ -2276,18 +2267,13 @@ function renderOrdersTable() {
         ? itemsList
             .map((i) => `${esc(i.title)}${i.variant ? ` (${esc(i.variant)})` : ''} × ${i.qty}`)
             .join(' · ')
-        : 'Индивидуальный запрос';
+        : 'Заявка без позиций';
 
       return `
-        <article class="ord-row ${isCustom ? 'is-custom' : ''} is-st-${esc(st)}">
+        <article class="ord-row is-st-${esc(st)}">
           <div class="ord-col-id">
             <div class="ord-num-line">
               <strong class="ord-num">${esc(o.orderNumber)}</strong>
-              ${
-                isCustom
-                  ? `<span class="ord-tag custom"><i data-lucide="sparkles"></i> Свой дизайн</span>`
-                  : `<span class="ord-tag regular">Обычный</span>`
-              }
             </div>
             <span class="ord-date">${esc(dateStr)}</span>
           </div>
@@ -2325,7 +2311,7 @@ function renderOrdersTable() {
               Number(o.cashbackUsed) > 0 && Number(o.totalAmount) === 0
                 ? `<strong class="ord-sum" style="color:#059669;">0 сум (кешбек)</strong>`
                 : Number(o.totalAmount) > 0
-                  ? `<strong class="ord-sum ${isCustom ? 'is-custom' : ''}">${fmtSum(o.totalAmount)}</strong>`
+                  ? `<strong class="ord-sum">${fmtSum(o.totalAmount)}</strong>`
                   : `<span class="ord-sum-unset">Не указана</span>`
             }
             ${

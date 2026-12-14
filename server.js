@@ -639,11 +639,12 @@ app.post('/api/orders', requireUser, async (req, res) => {
     }
     const order = await store.createOrder({
       ...req.body,
+      isCustomDesign: false,
       telegram: `@${cleanTg}`,
       userId: String(req.user._id)
     });
     const freshUser = await User.findById(req.user._id).lean();
-    // Если клиент выбрал «Нужен свой дизайн» — отправляем заказ в Telegram-бот (не блокируя ответ)
+    // Отправляем уведомление о каждом новом заказе в Telegram-бот (не блокируя ответ)
     telegramBot.notifyOrder(order).catch((err) => {
       console.error('TelegramBot notifyOrder error:', err.message || err);
     });

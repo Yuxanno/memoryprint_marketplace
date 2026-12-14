@@ -9,7 +9,6 @@ const CHAT_IDS = String(process.env.TELEGRAM_CHAT_ID || '')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
-const NOTIFY_ALL = String(process.env.TELEGRAM_NOTIFY_ALL || '').toLowerCase() === 'true';
 const SITE_URL = String(process.env.SITE_URL || '').trim().replace(/\/+$/, '');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
@@ -23,10 +22,8 @@ const STATUS_META = {
 
 const ADMIN_REPLY_KEYBOARD = {
   keyboard: [
-    [{ text: '🎨 Свой дизайн' }, { text: '📦 Обычные заказы' }],
-    [{ text: '🆕 Новые заявки' }, { text: '✅ Выполненные' }],
-    [{ text: '📊 Статистика' }, { text: '🔍 Поиск заказа' }],
-    [{ text: '🤝 Агенты' }, { text: '📢 Объявление агентам' }]
+    [{ text: '📦 Заказы' }, { text: '🆕 Новые' }],
+    [{ text: '📊 Сводка' }, { text: '🤝 Агенты' }]
   ],
   resize_keyboard: true,
   is_persistent: true
@@ -35,9 +32,8 @@ const ADMIN_REPLY_KEYBOARD = {
 function getClientKeyboard(isApprovedAgent = false) {
   return {
     keyboard: [
-      [{ text: '✨ Сделать заказ' }, { text: '🌐 Открыть сайт' }],
-      [{ text: '📦 Статус заказа' }, { text: '💬 Написать менеджеру' }],
-      [{ text: isApprovedAgent ? '💼 Кабинет агента' : '🤝 Стать агентом' }]
+      [{ text: '✨ Заказать' }, { text: '📦 Статус' }],
+      [{ text: '💬 Менеджер' }, { text: isApprovedAgent ? '💼 Кабинет' : '🤝 Агентам' }]
     ],
     resize_keyboard: true,
     is_persistent: true
@@ -70,7 +66,6 @@ function fmtTime(dt) {
     return new Date(dt || Date.now()).toLocaleString('ru-RU', {
       day: '2-digit',
       month: '2-digit',
-      year: 'numeric',
       hour: '2-digit',
       minute: '2-digit'
     });
@@ -274,26 +269,14 @@ async function resolveOrderProducts(order) {
 }
 
 function buildOrderMessage(order, productMap) {
-  const isCustom = Boolean(order.isCustomDesign);
   const st = STATUS_META[order.status] || STATUS_META.new;
-  const badge = isCustom ? '🎨 <b>СВОЙ ДИЗАЙН</b>' : '🛍 <b>ЗАКАЗ</b>';
   const timeStr = fmtTime(order.createdAt);
 
   const lines = [
-    `${badge} <code>${escapeHtml(order.orderNumber)}</code>  ·  ${st.icon} <b>${st.label}</b>`,
-    timeStr ? `🕒 <i>${escapeHtml(timeStr)}</i>` : '',
-    ''
-  ].filter((l, i) => !(i === 1 && !l));
-
-  const clientLines = [
-    `👤 <b>${escapeHtml(order.customerName)}</b>`,
-    `📞 <code>${escapeHtml(order.phone)}</code>`
+    `📦 <b><code>${escapeHtml(order.orderNumber)}</code></b> · ${st.icon} <b>${st.label}</b>${timeStr ? ` · <i>${escapeHtml(timeStr)}</i>` : ''}`
   ];
-  if (order.telegram) {
-    const handle = String(order.telegram).trim().replace(/^@/, '');
-    if (handle) clientLines[1] += `  ·  @${escapeHtml(handle)}`;
-  }
-  const cityLine = [
+
+  const cityPart = [
     escapeHtml(order.city || 'г. Бухара'),
     order.deliveryMethod && order.deliveryMethod !== '—' && order.deliveryMethod !== 'По Бухаре'
       ? escapeHtml(order.deliveryMethod)
@@ -301,7 +284,12 @@ function buildOrderMessage(order, productMap) {
   ]
     .filter(Boolean)
     .join(' · ');
-  clientLines.push(`📍 ${cityLine}`);
+
+  const tgHandle = String(order.telegram || '').trim().replace(/^@/, '');
+  const clientLines = [
+    `👤 <b>${escapeHtml(order.customerName)}</b> · ${cityPart}`,
+    `📞 <code>${escapeHtml(order.phone)}</code>${tgHandle ? ` · @${escapeHtml(tgHandle)}` : ''}`
+  ];
   if (order.agentName) {
     clientLines.push(`🤝 Агент: ${escapeHtml(order.agentName)}`);
   }
@@ -309,8 +297,7 @@ function buildOrderMessage(order, productMap) {
 
   const items = Array.isArray(order.items) ? order.items : [];
   if (items.length > 0) {
-    lines.push('', '📦 <b>Товары:</b>');
-    items.forEach((it, idx) => {
+    const itemLines = items.map((it) => {
       const prod = productMap.get(String(it.productId || ''));
       const titleSafe = escapeHtml(it.title);
       const titleHtml =
@@ -320,36 +307,33 @@ function buildOrderMessage(order, productMap) {
       const variant = it.variant ? ` <i>(${escapeHtml(it.variant)})</i>` : '';
       const qty = Number(it.qty) || 1;
       const unitPrice = Number(it.price) || 0;
-      const sumPart = unitPrice > 0 ? ` — <b>${fmtSum(unitPrice * qty)}</b>` : ` — <i>по запросу</i>`;
-      lines.push(`${idx + 1}. ${titleHtml}${variant} × ${qty} шт.${sumPart}`);
+      const sumPart = unitPrice > 0 ? ` — ${fmtSum(unitPrice * qty)}` : '';
+      return `• ${titleHtml}${variant} × ${qty}${sumPart}`;
     });
+    lines.push(itemLines.join('\n'));
   }
 
   const cbUsed = Math.max(0, Math.round(Number(order.cashbackUsed) || 0));
   const totalPay = Math.max(0, Math.round(Number(order.totalAmount) || 0));
-  const subtotal = Math.max(totalPay + cbUsed, Math.round(Number(order.subtotalAmount) || 0));
 
-  const payLines = [];
   if (cbUsed > 0) {
-    payLines.push(`Сумма товаров: <b>${fmtSum(subtotal)}</b>`);
-    payLines.push(`Списано кешбеком: <b>−${fmtSum(cbUsed)}</b>`);
-    payLines.push(
+    lines.push(
       totalPay === 0
-        ? `К оплате: <b>0 сум ✅ (полностью за кешбек)</b>`
-        : `К оплате: <b>${fmtSum(totalPay)}</b>`
+        ? `💳 <b>0 сум</b> <i>(кешбек −${fmtSum(cbUsed)})</i>`
+        : `💳 <b>${fmtSum(totalPay)}</b> <i>(кешбек −${fmtSum(cbUsed)})</i>`
     );
   } else if (totalPay > 0) {
-    payLines.push(`К оплате: <b>${fmtSum(totalPay)}</b>`);
+    lines.push(`💳 <b>${fmtSum(totalPay)}</b>`);
   } else {
-    payLines.push(`Цена: <i>не указана</i>`);
+    lines.push(`💳 <i>Цена не указана</i>`);
   }
+
   if (order.cashbackAwarded && Number(order.cashbackEarned) > 0) {
-    payLines.push(`✨ Начислен кешбек клиенту: <b>+${fmtSum(order.cashbackEarned)}</b>`);
+    lines.push(`✨ Кешбек: <b>+${fmtSum(order.cashbackEarned)}</b>`);
   }
-  lines.push('', `💳 <b>Оплата:</b>\n<blockquote>${payLines.join('\n')}</blockquote>`);
 
   if (order.customDetails) {
-    lines.push('', `💬 <b>Комментарий клиента:</b>\n<blockquote>${escapeHtml(order.customDetails)}</blockquote>`);
+    lines.push(`💬 <i>${escapeHtml(order.customDetails)}</i>`);
   }
 
   return lines.join('\n');
@@ -367,29 +351,25 @@ function buildOrderKeyboard(order) {
     });
     rows.push([stBtn('processing', '⏳ В работе'), stBtn('shipped', '🚚 Отправлен')]);
     rows.push([stBtn('completed', '✅ Выполнен'), stBtn('cancelled', '❌ Отменён')]);
-    const hasPrice = Number(order.totalAmount) > 0 || Number(order.cashbackUsed) > 0;
-    rows.push([
-      {
-        text: hasPrice ? '💰 Изменить цену' : '💰 Указать цену',
-        callback_data: `ordprice:${oid}`
-      }
-    ]);
   }
 
-  const contactRow = [];
-  const digits = String(order.phone || '').replace(/\D/g, '');
-  if (digits.length >= 9) {
-    const waNum = digits.startsWith('998') ? digits : `998${digits.slice(-9)}`;
-    contactRow.push({ text: '💬 WhatsApp', url: `https://wa.me/${waNum}` });
+  const actionRow = [];
+  if (oid) {
+    actionRow.push({ text: '💰 Цена', callback_data: `ordprice:${oid}` });
   }
   const tgHandle = String(order.telegram || '').trim().replace(/^@/, '');
   if (tgHandle) {
-    contactRow.push({ text: '✈️ Telegram', url: `https://t.me/${tgHandle}` });
+    actionRow.push({ text: '✈️ TG', url: `https://t.me/${tgHandle}` });
   }
-  if (contactRow.length) rows.push(contactRow);
+  const digits = String(order.phone || '').replace(/\D/g, '');
+  if (digits.length >= 9) {
+    const waNum = digits.startsWith('998') ? digits : `998${digits.slice(-9)}`;
+    actionRow.push({ text: '💬 WA', url: `https://wa.me/${waNum}` });
+  }
+  if (actionRow.length) rows.push(actionRow);
 
   if (SITE_URL && /^https:\/\//i.test(SITE_URL)) {
-    rows.push([{ text: '📋 Открыть заказы в админке', url: `${SITE_URL}/admin/orders` }]);
+    rows.push([{ text: '📋 Админка', url: `${SITE_URL}/admin/orders` }]);
   }
 
   return rows.length ? { inline_keyboard: rows } : undefined;
@@ -466,7 +446,6 @@ async function sendOrderToChat(chatId, order) {
 
 async function notifyOrder(order) {
   if (!BOT_TOKEN || CHAT_IDS.length === 0) return { ok: false, skipped: true };
-  if (!order.isCustomDesign && !NOTIFY_ALL) return { ok: false, skipped: true };
 
   const results = await Promise.allSettled(
     CHAT_IDS.map((chat_id) => sendOrderToChat(chat_id, order))
@@ -527,87 +506,41 @@ function calcAgentTier(completedMonthCount) {
 
 async function sendClientWelcome(chatId, firstName = '') {
   clientSessions.delete(chatId);
-  const [agent, contacts] = await Promise.all([
-    getAgentByChatId(chatId),
-    getStudioContacts()
-  ]);
+  const agent = await getAgentByChatId(chatId);
   const isApproved = agent?.status === 'approved';
-  const siteUrl = getPublicSiteUrl();
 
   if (isApproved) {
     const rateNote =
       typeof agent.commissionRate === 'number' && agent.commissionRate > 0
-        ? `⭐ Ваша ставка: <b>${agent.commissionRate}%</b>`
-        : `📈 Ваша программа: <b>12%–20%</b>`;
+        ? `⭐ Ставка: <b>${agent.commissionRate}%</b>`
+        : `📈 Ставка: <b>12%–20%</b>`;
 
     await tgApiRequest('sendMessage', {
       chat_id: chatId,
       text:
-        `👋 <b>С возвращением, ${escapeHtml(agent.fullName)}!</b>\n\n` +
-        `Вы автоматически авторизованы как торговый агент <b>Memory Print</b>.\n` +
+        `👋 <b>${escapeHtml(agent.fullName)}</b> · Агент Memory Print\n` +
         `${rateNote} · 📍 ${escapeHtml(agent.city || 'г. Бухара')}\n\n` +
-        `Все важные объявления от студии будут приходить прямо в этот чат. Условия договора и ссылка на каталог — в <b>💼 Кабинете агента</b> 👇`,
+        `Выберите раздел в меню ниже 👇`,
       parse_mode: 'HTML',
       reply_markup: getClientKeyboard(true)
-    });
-
-    await tgApiRequest('sendMessage', {
-      chat_id: chatId,
-      text: '⚡️ <b>Быстрые действия агента:</b>',
-      parse_mode: 'HTML',
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: '💼 Открыть Кабинет агента', callback_data: 'ag:cabinet' }],
-          [
-            { text: '📄 Договор и условия', callback_data: 'ag:contract' },
-            { text: '🔗 Ссылка клиенту', callback_data: 'ag:share_link' }
-          ],
-          [
-            { text: '🌐 Открыть сайт', callback_data: 'cl:site_soon' },
-            { text: '💬 Менеджер', url: `https://t.me/${contacts.tgUser}` }
-          ]
-        ]
-      }
     });
     return;
   }
 
-  const hi = firstName ? `Привет, <b>${escapeHtml(firstName)}</b>!` : 'Добро пожаловать!';
+  const hi = firstName ? `Привет, <b>${escapeHtml(firstName)}</b>! ` : '';
   const pendingNote =
     agent?.status === 'pending'
-      ? `\n\n⏳ <i>Ваша заявка агента (${escapeHtml(agent.fullName)}) сохранена и находится на рассмотрении.</i>`
+      ? `\n⏳ <i>Заявка агента на рассмотрении.</i>`
       : '';
 
-  const text =
-    `🌸 <b>Memory Print</b> — типография и студия фотоподарков\n\n` +
-    `${hi}\n` +
-    `• ✨ Быстро <b>оформить заказ</b> прямо в этом боте\n` +
-    `• 🌐 Весь каталог и цены — на нашем сайте\n` +
-    `• 📦 Проверить статус заказа по номеру <code>MP-...</code>\n` +
-    `• 💬 Быстрая связь с менеджером\n` +
-    `• 🤝 Партнёрская программа для агентов — <b>доход 12%–20%</b>` +
-    `${pendingNote}\n\n` +
-    `Выберите действие в меню ниже 👇`;
-
   await tgApiRequest('sendMessage', {
     chat_id: chatId,
-    text,
+    text:
+      `🌸 <b>Memory Print</b>\n` +
+      `${hi}Типография и фотоподарки с доставкой по Узбекистану.${pendingNote}\n\n` +
+      `Выберите действие в меню ниже 👇`,
     parse_mode: 'HTML',
     reply_markup: getClientKeyboard(false)
-  });
-
-  const inlineRows = [
-    [{ text: '✨ Сделать заказ', callback_data: 'cl:order' }],
-    [{ text: '🌐 Открыть сайт Memory Print', callback_data: 'cl:site_soon' }],
-    [{ text: '💬 Написать менеджеру', url: `https://t.me/${contacts.tgUser}` }],
-    [{ text: '🤝 Стать агентом (12%–20%)', callback_data: 'ag:info' }]
-  ];
-
-  await tgApiRequest('sendMessage', {
-    chat_id: chatId,
-    text: '⚡️ <b>Быстрые ссылки:</b>',
-    parse_mode: 'HTML',
-    reply_markup: { inline_keyboard: inlineRows }
   });
 }
 
@@ -626,26 +559,20 @@ async function sendClientSiteLink(chatId) {
 
 async function sendClientContacts(chatId) {
   const c = await getStudioContacts();
-  const siteUrl = getPublicSiteUrl();
 
   const text =
-    `💬 <b>Связаться с менеджером Memory Print</b>\n\n` +
+    `💬 <b>Контакты Memory Print</b>\n` +
     `<blockquote>` +
-    `📍 <b>Город:</b> ${escapeHtml(c.city)}\n` +
-    `🕒 <b>Режим работы:</b> ${escapeHtml(c.hours)}\n` +
-    `📞 <b>Телефон:</b> <code>${escapeHtml(c.phoneDisp)}</code>\n` +
-    `✈️ <b>Telegram:</b> @${escapeHtml(c.tgUser)}\n` +
-    `📸 <b>Instagram:</b> @${escapeHtml(c.igUser)}` +
+    `📍 ${escapeHtml(c.city)} · ${escapeHtml(c.hours)}\n` +
+    `📞 <code>${escapeHtml(c.phoneDisp)}</code>\n` +
+    `✈️ @${escapeHtml(c.tgUser)} · 📸 @${escapeHtml(c.igUser)}` +
     `</blockquote>`;
 
   const kb = [
     [
-      { text: '✈️ Написать в Telegram', url: `https://t.me/${c.tgUser}` },
-      { text: '💬 WhatsApp', url: `https://wa.me/${c.waNum}` }
-    ],
-    [
-      { text: '📸 Instagram', url: `https://instagram.com/${c.igUser}` },
-      { text: '🌐 Открыть сайт', callback_data: 'cl:site_soon' }
+      { text: '✈️ Telegram', url: `https://t.me/${c.tgUser}` },
+      { text: '💬 WhatsApp', url: `https://wa.me/${c.waNum}` },
+      { text: '📸 Instagram', url: `https://instagram.com/${c.igUser}` }
     ]
   ];
 
@@ -679,13 +606,12 @@ async function handleClientOrderTrack(chatId, rawInput) {
     .join('\n');
 
   const text =
-    `📦 <b>Заказ <code>${escapeHtml(order.orderNumber)}</code></b>\n\n` +
-    `${st.icon} <b>Статус:</b> ${st.label}\n` +
-    `🕒 <b>Оформлен:</b> ${escapeHtml(fmtTime(order.createdAt))}\n` +
-    (itemsLines ? `\n<b>Состав:</b>\n${itemsLines}\n` : '') +
+    `📦 <b><code>${escapeHtml(order.orderNumber)}</code></b> · ${st.icon} <b>${st.label}</b>\n` +
+    `🕒 ${escapeHtml(fmtTime(order.createdAt))}\n` +
+    (itemsLines ? `${itemsLines}\n` : '') +
     (Number(order.totalAmount) > 0
-      ? `\n💰 <b>Сумма:</b> ${fmtSum(order.totalAmount)}`
-      : `\n💰 <b>Сумма:</b> <i>не указана (уточняется)</i>`);
+      ? `💳 <b>${fmtSum(order.totalAmount)}</b>`
+      : `💳 <i>Уточняется</i>`);
 
   await tgApiRequest('sendMessage', {
     chat_id: chatId,
@@ -973,9 +899,8 @@ async function startClientOrderFlow(chatId) {
   await tgApiRequest('sendMessage', {
     chat_id: chatId,
     text:
-      `✨ <b>Оформление заказа в Memory Print</b>\n\n` +
-      `Шаг 1 из 3: напишите, <b>что вы хотите заказать</b> (товар, размер, количество, надпись или пожелания).\n` +
-      `📷 Вы также можете <b>прикрепить фото</b> примера или макета с подписью!`,
+      `✨ <b>Новый заказ (1/3)</b>\n` +
+      `Напишите, что хотите заказать (можно прикрепить фото):`,
     parse_mode: 'HTML',
     reply_markup: {
       keyboard: [[{ text: '❌ Отмена' }]],
@@ -1111,7 +1036,7 @@ async function handleClientMessage(msg) {
 
       await tgApiRequest('sendMessage', {
         chat_id: chatId,
-        text: '📍 Шаг 2 из 3: укажите ваш <b>город</b> (выберите кнопкой ниже или напишите вручную):',
+        text: '📍 <b>Город (2/3)</b> — выберите или напишите:',
         parse_mode: 'HTML',
         reply_markup: {
           keyboard: [
@@ -1127,7 +1052,7 @@ async function handleClientMessage(msg) {
 
     if (sess.step === 'order_city') {
       if (!t || t.length < 2) {
-        await tgApiRequest('sendMessage', { chat_id: chatId, text: 'Пожалуйста, укажите ваш город.' });
+        await tgApiRequest('sendMessage', { chat_id: chatId, text: 'Укажите ваш город.' });
         return;
       }
       sess.city = t;
@@ -1136,7 +1061,7 @@ async function handleClientMessage(msg) {
 
       await tgApiRequest('sendMessage', {
         chat_id: chatId,
-        text: '📞 Шаг 3 из 3: отправьте ваш <b>номер телефона</b> (нажмите кнопку ниже или введите вручную):',
+        text: '📞 <b>Телефон (3/3)</b> — отправьте кнопкой или напишите:',
         parse_mode: 'HTML',
         reply_markup: {
           keyboard: [
@@ -1155,7 +1080,7 @@ async function handleClientMessage(msg) {
       if (digits.length < 9) {
         await tgApiRequest('sendMessage', {
           chat_id: chatId,
-          text: 'Укажите корректный номер телефона (минимум 9 цифр) или нажмите «📱 Отправить мой номер».'
+          text: 'Укажите корректный номер (минимум 9 цифр) или нажмите кнопку ниже.'
         });
         return;
       }
@@ -1173,9 +1098,9 @@ async function handleClientMessage(msg) {
         telegram: username,
         city: sess.city || 'г. Бухара',
         deliveryMethod: '',
-        isCustomDesign: true,
+        isCustomDesign: false,
         customDetails: sess.details || '',
-        items: [{ title: 'Заказ из Telegram-бота', variant: 'Индивидуальный', price: 0, qty: 1 }],
+        items: [{ title: 'Заказ из Telegram-бота', variant: '', price: 0, qty: 1 }],
         totalAmount: 0,
         channel: 'telegram_bot',
         status: 'new'
@@ -1188,9 +1113,8 @@ async function handleClientMessage(msg) {
       await tgApiRequest('sendMessage', {
         chat_id: chatId,
         text:
-          `✅ <b>Заказ <code>${orderNumber}</code> принят!</b>\n\n` +
-          `Наш менеджер уже получил вашу заявку и скоро свяжется с вами для уточнения деталей.\n` +
-          `Проверить статус заказа можно в любой момент по кнопке <b>«📦 Статус заказа»</b>.`,
+          `✅ <b>Заказ <code>${orderNumber}</code> принят!</b>\n` +
+          `Менеджер скоро свяжется с вами. Статус — по кнопке <b>«📦 Статус»</b>.`,
         parse_mode: 'HTML',
         reply_markup: getClientKeyboard(agent?.status === 'approved')
       });
@@ -1325,7 +1249,7 @@ async function handleClientMessage(msg) {
         telegram: '',
         city: sess.agentCity || 'г. Бухара',
         deliveryMethod: '',
-        isCustomDesign: true,
+        isCustomDesign: false,
         customDetails: t,
         items: [{ title: 'Заявка от агента', variant: sess.agentName || 'Агент', price: 0, qty: 1 }],
         totalAmount: 0,
@@ -1353,7 +1277,7 @@ async function handleClientMessage(msg) {
   }
 
   // Кнопки главного минималистичного меню
-  if (t === '✨ Сделать заказ' || t === '/order') {
+  if (t === '✨ Заказать' || t === '✨ Сделать заказ' || t === '/order') {
     await startClientOrderFlow(chatId);
     return;
   }
@@ -1361,11 +1285,11 @@ async function handleClientMessage(msg) {
     await sendClientSiteLink(chatId);
     return;
   }
-  if (t === '📦 Статус заказа' || t === '/track') {
+  if (t === '📦 Статус' || t === '📦 Статус заказа' || t === '/track') {
     clientSessions.set(chatId, { step: 'track' });
     await tgApiRequest('sendMessage', {
       chat_id: chatId,
-      text: '📦 Введите <b>номер вашего заказа</b> (например <code>MP-141059</code>):',
+      text: '📦 Введите номер заказа (например <code>MP-141059</code>):',
       parse_mode: 'HTML',
       reply_markup: {
         keyboard: [[{ text: '❌ Отмена' }]],
@@ -1374,11 +1298,11 @@ async function handleClientMessage(msg) {
     });
     return;
   }
-  if (t === '💬 Написать менеджеру' || t === '/contacts') {
+  if (t === '💬 Менеджер' || t === '💬 Написать менеджеру' || t === '/contacts') {
     await sendClientContacts(chatId);
     return;
   }
-  if (t === '🤝 Стать агентом' || t === '💼 Кабинет агента' || t === '/agent') {
+  if (t === '🤝 Агентам' || t === '💼 Кабинет' || t === '🤝 Стать агентом' || t === '💼 Кабинет агента' || t === '/agent') {
     await sendAgentProgramInfo(chatId);
     return;
   }
@@ -1402,33 +1326,37 @@ async function handleClientMessage(msg) {
 // ==========================================================================
 // АДМИН-СПИСКИ, СТАТИСТИКА И ПОИСК В БОТЕ
 // ==========================================================================
-async function renderOrdersListMessage(chatId, mode = 'custom', page = 0, editMessageId = null) {
+async function renderOrdersListMessage(chatId, rawMode = 'active', page = 0, editMessageId = null) {
   const PAGE_SIZE = 8;
+  const mode = rawMode === 'custom' || rawMode === 'regular' ? 'active' : rawMode || 'active';
   const query = {};
-  let title = '📋 Заказы';
+  let title = '📦 Заказы';
 
-  if (mode === 'custom') {
-    query.isCustomDesign = true;
+  if (mode === 'active') {
     query.status = { $nin: ['completed', 'cancelled'] };
-    title = '🎨 Индивидуальные заказы (в работе)';
-  } else if (mode === 'regular') {
-    query.isCustomDesign = { $ne: true };
-    query.status = { $nin: ['completed', 'cancelled'] };
-    title = '📦 Обычные заказы (в работе)';
+    title = '📦 Активные заказы';
   } else if (mode === 'new') {
     query.status = 'new';
-    title = '🆕 Новые необработанные заявки';
+    title = '🆕 Новые заказы';
   } else if (mode === 'completed') {
     query.status = 'completed';
-    title = '✅ Выполненные заказы';
+    title = '✅ Выполненные';
   } else if (mode === 'today') {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
     query.createdAt = { $gte: start };
-    title = '📋 Заказы за сегодня';
+    title = '📅 За сегодня';
+  } else {
+    title = '📋 Все заказы';
   }
 
-  const total = await Order.countDocuments(query);
+  const [total, newCnt, activeCnt, doneCnt] = await Promise.all([
+    Order.countDocuments(query),
+    Order.countDocuments({ status: 'new' }),
+    Order.countDocuments({ status: { $nin: ['completed', 'cancelled'] } }),
+    Order.countDocuments({ status: 'completed' })
+  ]);
+
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const safePage = Math.max(0, Math.min(page, totalPages - 1));
   const orders = await Order.find(query)
@@ -1437,26 +1365,32 @@ async function renderOrdersListMessage(chatId, mode = 'custom', page = 0, editMe
     .limit(PAGE_SIZE)
     .lean();
 
-  const lines = [
-    `<b>${title}</b>`,
-    `Всего: <b>${total}</b>  ·  Стр. ${safePage + 1} из ${totalPages}`,
-    ''
+  const tab = (m, label) => ({
+    text: mode === m ? `• ${label} •` : label,
+    callback_data: `lst:${m}:0`
+  });
+
+  const kbRows = [
+    [
+      tab('new', `🆕 ${newCnt}`),
+      tab('active', `⏳ ${activeCnt}`),
+      tab('completed', `✅ ${doneCnt}`),
+      tab('all', 'Все')
+    ]
   ];
 
-  const kbRows = [];
+  const lines = [`<b>${title}</b> · ${total}${totalPages > 1 ? ` (стр. ${safePage + 1}/${totalPages})` : ''}`];
 
   if (orders.length === 0) {
-    lines.push('<i>В этом списке пока нет заказов.</i>');
+    lines.push('<i>Заказов пока нет.</i>');
   } else {
-    lines.push('<i>Нажмите на заказ ниже, чтобы открыть карточку, фото и сменить статус:</i>');
     orders.forEach((o) => {
       const st = STATUS_META[o.status] || STATUS_META.new;
-      const typeIco = o.isCustomDesign ? '🎨' : '📦';
       const shortName = String(o.customerName || 'Клиент').slice(0, 16);
-      const sumShort = Number(o.totalAmount) > 0 ? fmtSum(o.totalAmount) : 'не указана';
+      const sumShort = Number(o.totalAmount) > 0 ? fmtSum(o.totalAmount) : '—';
       kbRows.push([
         {
-          text: `${st.icon}${typeIco} ${o.orderNumber} · ${shortName} · ${sumShort}`,
+          text: `${st.icon} ${o.orderNumber} · ${shortName} · ${sumShort}`,
           callback_data: `ord:${String(o._id)}`
         }
       ]);
@@ -1464,9 +1398,9 @@ async function renderOrdersListMessage(chatId, mode = 'custom', page = 0, editMe
   }
 
   const navRow = [];
-  if (safePage > 0) navRow.push({ text: '⬅️ Назад', callback_data: `lst:${mode}:${safePage - 1}` });
-  navRow.push({ text: '🔄 Обновить', callback_data: `lst:${mode}:${safePage}` });
-  if (safePage < totalPages - 1) navRow.push({ text: 'Вперёд ➡️', callback_data: `lst:${mode}:${safePage + 1}` });
+  if (safePage > 0) navRow.push({ text: '⬅️', callback_data: `lst:${mode}:${safePage - 1}` });
+  navRow.push({ text: '🔄', callback_data: `lst:${mode}:${safePage}` });
+  if (safePage < totalPages - 1) navRow.push({ text: '➡️', callback_data: `lst:${mode}:${safePage + 1}` });
   kbRows.push(navRow);
 
   const payload = {
@@ -1561,9 +1495,10 @@ async function renderAdminAgentsList(chatId, filter = 'approved', page = 0, edit
   }
 
   const navRow = [];
-  if (safePage > 0) navRow.push({ text: '⬅️ Назад', callback_data: `agl:${filter}:${safePage - 1}` });
-  navRow.push({ text: '🔄 Обновить', callback_data: `agl:${filter}:${safePage}` });
-  if (safePage < totalPages - 1) navRow.push({ text: 'Вперёд ➡️', callback_data: `agl:${filter}:${safePage + 1}` });
+  if (safePage > 0) navRow.push({ text: '⬅️', callback_data: `agl:${filter}:${safePage - 1}` });
+  navRow.push({ text: '📢 Рассылка', callback_data: 'agbc:start' });
+  navRow.push({ text: '🔄', callback_data: `agl:${filter}:${safePage}` });
+  if (safePage < totalPages - 1) navRow.push({ text: '➡️', callback_data: `agl:${filter}:${safePage + 1}` });
   kbRows.push(navRow);
 
   const payload = {
@@ -1852,18 +1787,13 @@ async function sendAdminStats(chatId, editMessageId = null) {
   const startToday = new Date();
   startToday.setHours(0, 0, 0, 0);
 
-  const [orders, prodCount, catCount, bannerCount, priceCount, activeAgents, pendingAgents] = await Promise.all([
-    Order.find({}).select('status isCustomDesign totalAmount createdAt').lean(),
+  const [orders, prodCount, activeAgents, pendingAgents] = await Promise.all([
+    Order.find({}).select('status totalAmount createdAt').lean(),
     Product.countDocuments({}),
-    Category.countDocuments({}),
-    Banner.countDocuments({}),
-    PriceGroup.countDocuments({}),
     Agent.countDocuments({ status: 'approved' }),
     Agent.countDocuments({ status: 'pending' })
   ]);
 
-  const customCnt = orders.filter((o) => o.isCustomDesign).length;
-  const regularCnt = orders.length - customCnt;
   const todayOrders = orders.filter((o) => o.createdAt && new Date(o.createdAt) >= startToday);
 
   const bySt = { new: 0, processing: 0, shipped: 0, completed: 0, cancelled: 0 };
@@ -1881,41 +1811,25 @@ async function sendAdminStats(chatId, editMessageId = null) {
   });
 
   const text = [
-    '📊 <b>Статистика Memory Print</b>',
+    '📊 <b>Сводка Memory Print</b>',
     '',
-    '<blockquote>' +
-      `📦 <b>Всего заказов:</b> ${orders.length}\n` +
-      `  • 🎨 Свой дизайн: <b>${customCnt}</b>\n` +
-      `  • 🛍 Обычные: <b>${regularCnt}</b>\n` +
-      `  • 📅 За сегодня: <b>${todayOrders.length}</b>` +
-      '</blockquote>',
+    `📅 <b>Сегодня:</b> ${todayOrders.length} зак. · ${fmtSum(todayRev)}`,
+    `💰 <b>Всего:</b> ${orders.length} зак. · ${fmtSum(totalRev)}`,
     '',
-    '<b>По статусам:</b>',
-    `  🆕 Новые: <b>${bySt.new}</b>  |  ⏳ В работе: <b>${bySt.processing}</b>`,
-    `  🚚 Отправлены: <b>${bySt.shipped}</b>  |  ✅ Выполнены: <b>${bySt.completed}</b>`,
-    `  ❌ Отменены: <b>${bySt.cancelled}</b>`,
-    '',
-    `💰 <b>Сумма заказов:</b> ${fmtSum(totalRev)}`,
-    `💵 <b>За сегодня:</b> ${fmtSum(todayRev)}`,
-    '',
-    `🗂 <b>Каталог:</b> ${prodCount} тов. · ${catCount} разд. · ${priceCount} прайс. · ${bannerCount} банн.`,
-    `🤝 <b>Агенты:</b> ${activeAgents} активных · ${pendingAgents} заявок`
+    `🆕 ${bySt.new}  ·  ⏳ ${bySt.processing}  ·  🚚 ${bySt.shipped}  ·  ✅ ${bySt.completed}  ·  ❌ ${bySt.cancelled}`,
+    `🗂 ${prodCount} тов.  ·  🤝 ${activeAgents} агентов${pendingAgents > 0 ? ` (${pendingAgents} заяв.)` : ''}`
   ].join('\n');
 
   const kb = {
     inline_keyboard: [
       [
-        { text: '🎨 Свой дизайн', callback_data: 'lst:custom:0' },
-        { text: '📦 Обычные', callback_data: 'lst:regular:0' }
-      ],
-      [
-        { text: '🆕 Новые', callback_data: 'lst:new:0' },
-        { text: '✅ Выполненные', callback_data: 'lst:completed:0' }
+        { text: `🆕 Новые (${bySt.new})`, callback_data: 'lst:new:0' },
+        { text: '📦 Активные', callback_data: 'lst:active:0' },
+        { text: '🔄', callback_data: 'stats:refresh' }
       ],
       [
         { text: `🤝 Агенты (${activeAgents})`, callback_data: 'agl:approved:0' },
-        { text: `📝 Заявки (${pendingAgents})`, callback_data: 'agl:pending:0' },
-        { text: '🔄', callback_data: 'stats:refresh' }
+        { text: '📢 Рассылка', callback_data: 'agbc:start' }
       ]
     ]
   };
@@ -1968,10 +1882,9 @@ async function handleOrderSearch(chatId, rawQuery) {
 
   const kbRows = found.map((o) => {
     const st = STATUS_META[o.status] || STATUS_META.new;
-    const typeIco = o.isCustomDesign ? '🎨' : '📦';
     return [
       {
-        text: `${st.icon}${typeIco} ${o.orderNumber} · ${String(o.customerName || '').slice(0, 16)} · ${Number(o.totalAmount) > 0 ? fmtSum(o.totalAmount) : 'не указана'}`,
+        text: `${st.icon} ${o.orderNumber} · ${String(o.customerName || '').slice(0, 16)} · ${Number(o.totalAmount) > 0 ? fmtSum(o.totalAmount) : '—'}`,
         callback_data: `ord:${String(o._id)}`
       }
     ];
@@ -1999,29 +1912,41 @@ async function handleAdminMessage(chatId, text, rawMsg = null) {
     awaitingSearch.delete(chatId);
     adminSessions.delete(chatId);
     adminInClientMode.delete(chatId);
+    const startToday = new Date();
+    startToday.setHours(0, 0, 0, 0);
+    const [newCnt, activeCnt, todayCnt] = await Promise.all([
+      Order.countDocuments({ status: 'new' }),
+      Order.countDocuments({ status: { $nin: ['completed', 'cancelled'] } }),
+      Order.countDocuments({ createdAt: { $gte: startToday } })
+    ]);
     await tgApiRequest('sendMessage', {
       chat_id: chatId,
       text:
-        `✅ <b>Админ-бот Memory Print готов к работе!</b>\n\n` +
-        `Выберите раздел на клавиатуре ниже:\n` +
-        `• 🎨 <b>Свой дизайн</b> — активные индивидуальные заявки\n` +
-        `• 📦 <b>Обычные заказы</b> — активные готовые заказы\n` +
-        `• 🆕 <b>Новые заявки</b> — требуют обработки\n` +
-        `• ✅ <b>Выполненные</b> — архив завершённых заказов\n` +
-        `• 📊 <b>Статистика</b> — сводка по заказам и выручке\n` +
-        `• 🔍 <b>Поиск заказа</b> — ищет по всем заказам\n` +
-        `• 🤝 <b>Агенты</b> — список, заявки и % ставки\n` +
-        `• 📢 <b>Объявление агентам</b> — рассылка всем активным агентам\n\n` +
-        `<i>Команда /client — посмотреть бот глазами клиента.</i>`,
+        `🌸 <b>Memory Print · Админ</b>\n\n` +
+        `🆕 Новых: <b>${newCnt}</b> · ⏳ Активных: <b>${activeCnt}</b> · 📅 Сегодня: <b>${todayCnt}</b>\n\n` +
+        `<i>Для поиска просто напишите номер, имя или телефон. /client — режим клиента.</i>`,
       parse_mode: 'HTML',
       reply_markup: ADMIN_REPLY_KEYBOARD
     });
     return;
   }
 
-  // Обработка ввода админа (свой % или заметка для агента)
+  // Обработка ввода админа (цена заказа, свой %, рассылка или заметка)
+  const ADMIN_MENU_BTNS = [
+    '📦 Заказы',
+    '🆕 Новые',
+    '📊 Сводка',
+    '🤝 Агенты',
+    '🎨 Свой дизайн',
+    '📦 Обычные заказы',
+    '🆕 Новые заявки',
+    '✅ Выполненные',
+    '📊 Статистика',
+    '🔍 Поиск заказа',
+    '📢 Объявление агентам'
+  ];
   const aSess = adminSessions.get(chatId);
-  if (aSess && !t.startsWith('/') && !['🎨 Свой дизайн', '📦 Обычные заказы', '🆕 Новые заявки', '✅ Выполненные', '📊 Статистика', '🔍 Поиск заказа', '🤝 Агенты', '📢 Объявление агентам'].includes(t)) {
+  if (aSess && !t.startsWith('/') && !ADMIN_MENU_BTNS.includes(t)) {
     if (aSess.step === 'order_set_price') {
       const cleaned = t.replace(/\s+/g, '').replace(/сум$/i, '').trim();
       const amount = Number(cleaned);
@@ -2176,19 +2101,13 @@ async function handleAdminMessage(chatId, text, rawMsg = null) {
     return;
   }
 
-  if (t === '🎨 Свой дизайн' || t === '/custom') {
+  if (t === '📦 Заказы' || t === '📦 Обычные заказы' || t === '🎨 Свой дизайн' || t === '/orders' || t === '/regular' || t === '/custom') {
     awaitingSearch.delete(chatId);
-    await renderOrdersListMessage(chatId, 'custom', 0);
+    await renderOrdersListMessage(chatId, 'active', 0);
     return;
   }
 
-  if (t === '📦 Обычные заказы' || t === '/regular') {
-    awaitingSearch.delete(chatId);
-    await renderOrdersListMessage(chatId, 'regular', 0);
-    return;
-  }
-
-  if (t === '🆕 Новые заявки' || t === '/new') {
+  if (t === '🆕 Новые' || t === '🆕 Новые заявки' || t === '/new') {
     awaitingSearch.delete(chatId);
     await renderOrdersListMessage(chatId, 'new', 0);
     return;
@@ -2206,7 +2125,7 @@ async function handleAdminMessage(chatId, text, rawMsg = null) {
     return;
   }
 
-  if (t === '📊 Статистика' || t === '/stats') {
+  if (t === '📊 Сводка' || t === '📊 Статистика' || t === '/stats') {
     awaitingSearch.delete(chatId);
     await sendAdminStats(chatId);
     return;
