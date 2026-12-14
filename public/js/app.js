@@ -2508,12 +2508,26 @@ function syncOrderModeUI(isCustom) {
   }
 }
 
+function normalizeTelegramHandle(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return '';
+  s = s.replace(/^https?:\/\/(t\.me|telegram\.me)\//i, '').replace(/^@+/, '').replace(/\s+/g, '');
+  if (!s) return '';
+  return `@${s}`;
+}
+
+function isValidTelegramHandle(raw) {
+  const clean = normalizeTelegramHandle(raw).replace(/^@/, '');
+  return clean.length >= 3;
+}
+
 function syncCheckoutSubmitState() {
   const primaryBtn = document.getElementById('checkoutPrimarySubmitBtn');
   const tgBtn = document.getElementById('submitViaTelegramBtn');
   const nameVal = (document.getElementById('orderName')?.value || '').trim();
   const phoneDigits = String(document.getElementById('orderPhone')?.value || '').replace(/\D/g, '');
-  const canSubmit = state.cart.length > 0 && nameVal.length > 0 && phoneDigits.length >= 9;
+  const tgVal = document.getElementById('orderTelegramHandle')?.value || '';
+  const canSubmit = state.cart.length > 0 && nameVal.length > 0 && phoneDigits.length >= 12 && isValidTelegramHandle(tgVal);
 
   if (primaryBtn) primaryBtn.disabled = !canSubmit;
   if (tgBtn) tgBtn.disabled = !canSubmit;
@@ -2850,8 +2864,8 @@ function openCustomProductModal(productId) {
 
         <div class="cp-grid-2">
           <div class="cp-field">
-            <label for="cpTelegram">Telegram (необязательно)</label>
-            <input type="text" id="cpTelegram" value="${escapeHtml(state.user?.telegram || '')}" placeholder="@username" />
+            <label for="cpTelegram">Telegram @username *</label>
+            <input type="text" id="cpTelegram" required value="${escapeHtml(state.user?.telegram || '')}" placeholder="@username" autocapitalize="none" spellcheck="false" />
           </div>
           <div class="cp-field">
             <label for="cpCity">Город</label>
@@ -2881,12 +2895,18 @@ function openCustomProductModal(productId) {
     e.preventDefault();
     const name = modal.querySelector('#cpName')?.value.trim() || '';
     const phone = modal.querySelector('#cpPhone')?.value.trim() || '';
-    const tg = modal.querySelector('#cpTelegram')?.value.trim() || '';
+    const tgRaw = modal.querySelector('#cpTelegram')?.value.trim() || '';
+    const tg = normalizeTelegramHandle(tgRaw);
     const city = modal.querySelector('#cpCity')?.value.trim() || 'г. Бухара';
     const phoneDigits = phone.replace(/\D/g, '');
 
-    if (!name || phoneDigits.length < 9) {
-      showToast('Укажите имя и корректный номер телефона');
+    if (!name || phoneDigits.length < 12) {
+      showToast('Укажите имя и полный номер телефона (+998 ...)');
+      return;
+    }
+    if (!isValidTelegramHandle(tg)) {
+      showToast('Укажите ваш Telegram (@username) для связи');
+      modal.querySelector('#cpTelegram')?.focus();
       return;
     }
 
@@ -3035,7 +3055,7 @@ async function submitOrder(forceTelegram = false) {
   const deliveryMethod = document.getElementById('orderDelivery')?.value || '';
   const { hasPdf, allPdf } = getCartPdfState();
   const pdfCh = state.pdfChannel || 'telegram';
-  const tgHandle = (document.getElementById('orderTelegramHandle')?.value || '').trim();
+  const tgHandle = normalizeTelegramHandle(document.getElementById('orderTelegramHandle')?.value || '');
   const isCustomDesign = forceTelegram || allPdf || document.getElementById('orderIsCustom').checked;
   const rawNotes = document.getElementById('orderNotes').value.trim();
   const customDetails = [
@@ -3051,8 +3071,13 @@ async function submitOrder(forceTelegram = false) {
   }
 
   const phoneDigits = String(phone || '').replace(/\D/g, '');
-  if (!name || phoneDigits.length < 9) {
-    showToast('Пожалуйста, укажите имя и корректный номер телефона');
+  if (!name || phoneDigits.length < 12) {
+    showToast('Пожалуйста, укажите имя и полный номер телефона (+998 ...)');
+    return;
+  }
+  if (!isValidTelegramHandle(tgHandle)) {
+    showToast('Пожалуйста, укажите ваш Telegram (@username)');
+    document.getElementById('orderTelegramHandle')?.focus();
     return;
   }
 

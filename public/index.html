@@ -1146,12 +1146,16 @@
             <div class="co-step"><span class="co-step-num">2</span><strong>Ваши контакты</strong></div>
             <div class="co-fields">
               <div class="form-field">
-                <label for="orderName">Имя</label>
+                <label for="orderName">Имя *</label>
                 <input type="text" id="orderName" required placeholder="Как к вам обращаться" autocomplete="name" />
               </div>
               <div class="form-field">
-                <label for="orderPhone">Телефон</label>
+                <label for="orderPhone">Телефон *</label>
                 <input type="tel" id="orderPhone" required placeholder="+998 (90) 123-45-67" autocomplete="tel" inputmode="tel" />
+              </div>
+              <div class="form-field" style="grid-column: 1 / -1;">
+                <label for="orderTelegramHandle">Telegram @username *</label>
+                <input type="text" id="orderTelegramHandle" required placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" />
               </div>
             </div>
           </section>
@@ -1177,11 +1181,6 @@
                 <button type="button" class="co-pdf-ch" data-pdf-ch="whatsapp">
                   <i data-lucide="message-circle"></i> В WhatsApp
                 </button>
-              </div>
-
-              <div class="form-field" id="pdfTgUsernameWrap" style="margin-top: 8px;">
-                <label for="orderTelegramHandle">Ваш Telegram @username <em>(необязательно)</em></label>
-                <input type="text" id="orderTelegramHandle" placeholder="@username" autocomplete="off" />
               </div>
             </div>
 
@@ -1272,6 +1271,6 @@
   <script src="/vendor/lucide/lucide.min.js"></script>
   <script src="/vendor/swiper/swiper-bundle.min.js"></script>
   <script src="/vendor/confetti/confetti.browser.js"></script>
-  <script src="/js/app.js?v=24"></script>
+  <script src="/js/app.js?v=25"></script>
 </body>
 </html>

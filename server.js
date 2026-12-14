@@ -623,11 +623,25 @@ app.post('/api/account/orders/:id/cancel', requireUser, async (req, res) => {
 
 app.post('/api/orders', requireUser, async (req, res) => {
   try {
-    const { customerName, phone } = req.body || {};
-    if (!customerName || !phone) {
-      return res.status(400).json({ error: 'Пожалуйста, укажите ваше имя и телефон' });
+    const { customerName, phone, telegram } = req.body || {};
+    const phoneDigits = normalizePhoneDigits(phone);
+    const cleanTg = String(telegram || '')
+      .trim()
+      .replace(/^https?:\/\/(t\.me|telegram\.me)\//i, '')
+      .replace(/^@+/, '')
+      .replace(/\s+/g, '');
+
+    if (!String(customerName || '').trim() || phoneDigits.length < 12) {
+      return res.status(400).json({ error: 'Пожалуйста, укажите ваше имя и полный номер телефона' });
     }
-    const order = await store.createOrder({ ...req.body, userId: String(req.user._id) });
+    if (cleanTg.length < 3) {
+      return res.status(400).json({ error: 'Пожалуйста, укажите ваш Telegram (@username)' });
+    }
+    const order = await store.createOrder({
+      ...req.body,
+      telegram: `@${cleanTg}`,
+      userId: String(req.user._id)
+    });
     const freshUser = await User.findById(req.user._id).lean();
     // Если клиент выбрал «Нужен свой дизайн» — отправляем заказ в Telegram-бот (не блокируя ответ)
     telegramBot.notifyOrder(order).catch((err) => {
