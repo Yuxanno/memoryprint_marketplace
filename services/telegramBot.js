@@ -272,9 +272,12 @@ function buildOrderMessage(order, productMap) {
   const st = STATUS_META[order.status] || STATUS_META.new;
   const timeStr = fmtTime(order.createdAt);
 
-  const lines = [
-    `📦 <b><code>${escapeHtml(order.orderNumber)}</code></b> · ${st.icon} <b>${st.label}</b>${timeStr ? ` · <i>${escapeHtml(timeStr)}</i>` : ''}`
-  ];
+  const blocks = [];
+
+  blocks.push(
+    `📦 <b><code>${escapeHtml(order.orderNumber)}</code></b>  ·  ${st.icon} <b>${st.label}</b>` +
+      (timeStr ? `\n🕒 <i>${escapeHtml(timeStr)}</i>` : '')
+  );
 
   const cityPart = [
     escapeHtml(order.city || 'г. Бухара'),
@@ -293,50 +296,67 @@ function buildOrderMessage(order, productMap) {
   if (order.agentName) {
     clientLines.push(`🤝 Агент: ${escapeHtml(order.agentName)}`);
   }
-  lines.push(`<blockquote>${clientLines.join('\n')}</blockquote>`);
+  blocks.push(`<blockquote>${clientLines.join('\n')}</blockquote>`);
 
   const items = Array.isArray(order.items) ? order.items : [];
   if (items.length > 0) {
-    const itemLines = items.map((it) => {
+    const itemBlocks = items.map((it, idx) => {
       const prod = productMap.get(String(it.productId || ''));
       const titleSafe = escapeHtml(it.title);
       const titleHtml =
         SITE_URL && prod
           ? `<a href="${SITE_URL}/product/${encodeURIComponent(String(prod._id))}"><b>${titleSafe}</b></a>`
           : `<b>${titleSafe}</b>`;
-      const variant = it.variant ? ` <i>(${escapeHtml(it.variant)})</i>` : '';
+
+      const rowLines = [`<b>${idx + 1}.</b> ${titleHtml}`];
+      if (it.variant) {
+        rowLines.push(`   <i>${escapeHtml(it.variant)}</i>`);
+      }
+
       const qty = Number(it.qty) || 1;
       const unitPrice = Number(it.price) || 0;
-      const sumPart = unitPrice > 0 ? ` — ${fmtSum(unitPrice * qty)}` : '';
-      return `• ${titleHtml}${variant} × ${qty}${sumPart}`;
+      if (unitPrice > 0) {
+        const priceLine =
+          qty > 1
+            ? `   ${qty} шт. × ${fmtSum(unitPrice)} = <b>${fmtSum(unitPrice * qty)}</b>`
+            : `   1 шт. — <b>${fmtSum(unitPrice)}</b>`;
+        rowLines.push(priceLine);
+      } else {
+        rowLines.push(`   ${qty} шт. · <i>цена по запросу</i>`);
+      }
+      return rowLines.join('\n');
     });
-    lines.push(itemLines.join('\n'));
+    blocks.push(`🛍 <b>Товары:</b>\n${itemBlocks.join('\n\n')}`);
   }
 
   const cbUsed = Math.max(0, Math.round(Number(order.cashbackUsed) || 0));
   const totalPay = Math.max(0, Math.round(Number(order.totalAmount) || 0));
+  const subtotal = Math.max(totalPay + cbUsed, Math.round(Number(order.subtotalAmount) || 0));
+  const payLines = [];
 
   if (cbUsed > 0) {
-    lines.push(
+    payLines.push(
       totalPay === 0
-        ? `💳 <b>0 сум</b> <i>(кешбек −${fmtSum(cbUsed)})</i>`
-        : `💳 <b>${fmtSum(totalPay)}</b> <i>(кешбек −${fmtSum(cbUsed)})</i>`
+        ? `💳 <b>К оплате: 0 сум</b> <i>(оплачено кешбеком)</i>`
+        : `💳 <b>К оплате: ${fmtSum(totalPay)}</b>`
     );
+    payLines.push(`🎁 Кешбек списан: <b>−${fmtSum(cbUsed)}</b> <i>(из ${fmtSum(subtotal)})</i>`);
   } else if (totalPay > 0) {
-    lines.push(`💳 <b>${fmtSum(totalPay)}</b>`);
+    payLines.push(`💳 <b>Итого: ${fmtSum(totalPay)}</b>`);
   } else {
-    lines.push(`💳 <i>Цена не указана</i>`);
+    payLines.push(`💳 <b>Итого:</b> <i>не указана</i>`);
   }
 
   if (order.cashbackAwarded && Number(order.cashbackEarned) > 0) {
-    lines.push(`✨ Кешбек: <b>+${fmtSum(order.cashbackEarned)}</b>`);
+    payLines.push(`✨ Начислен кешбек: <b>+${fmtSum(order.cashbackEarned)}</b>`);
   }
+  blocks.push(payLines.join('\n'));
 
   if (order.customDetails) {
-    lines.push(`💬 <i>${escapeHtml(order.customDetails)}</i>`);
+    blocks.push(`💬 <b>Комментарий:</b>\n<blockquote>${escapeHtml(order.customDetails)}</blockquote>`);
   }
 
-  return lines.join('\n');
+  return blocks.join('\n\n');
 }
 
 function buildOrderKeyboard(order) {
@@ -602,16 +622,21 @@ async function handleClientOrderTrack(chatId, rawInput) {
 
   const st = STATUS_META[order.status] || STATUS_META.new;
   const itemsLines = (order.items || [])
-    .map((i, idx) => `${idx + 1}. ${escapeHtml(i.title)}${i.variant ? ` (${escapeHtml(i.variant)})` : ''} × ${i.qty}`)
+    .map((i, idx) => {
+      const part = [`<b>${idx + 1}. ${escapeHtml(i.title)}</b>`];
+      if (i.variant) part.push(`   <i>${escapeHtml(i.variant)}</i>`);
+      part.push(`   ${i.qty} шт.`);
+      return part.join('\n');
+    })
     .join('\n');
 
   const text =
     `📦 <b><code>${escapeHtml(order.orderNumber)}</code></b> · ${st.icon} <b>${st.label}</b>\n` +
-    `🕒 ${escapeHtml(fmtTime(order.createdAt))}\n` +
-    (itemsLines ? `${itemsLines}\n` : '') +
+    `🕒 <i>${escapeHtml(fmtTime(order.createdAt))}</i>\n\n` +
+    (itemsLines ? `🛍 <b>Состав:</b>\n${itemsLines}\n\n` : '') +
     (Number(order.totalAmount) > 0
-      ? `💳 <b>${fmtSum(order.totalAmount)}</b>`
-      : `💳 <i>Уточняется</i>`);
+      ? `💳 <b>Итого: ${fmtSum(order.totalAmount)}</b>`
+      : `💳 <b>Итого:</b> <i>уточняется</i>`);
 
   await tgApiRequest('sendMessage', {
     chat_id: chatId,
