@@ -94,7 +94,7 @@ const HERO_MOOD_PRESETS = {
   }
 };
 
-const ADMIN_TABS = ['products', 'banners', 'categories', 'prices', 'orders', 'settings'];
+const ADMIN_TABS = ['products', 'banners', 'categories', 'prices', 'orders', 'users', 'settings'];
 
 function getAdminTabFromPath() {
   const m = String(window.location.pathname || '').match(/^\/admin\/([a-z-]+)\/?$/i);
@@ -115,6 +115,8 @@ const adminState = {
   orderSort: 'newest',
   orderQuery: '',
   orderPage: 0,
+  userQuery: '',
+  userFilter: 'all',
   pendingDeleteAction: null,
   editorDirty: false,
   mobilePreviewPinned: localStorage.getItem('mp_admin_mobile_preview_pinned') !== '0',
@@ -127,6 +129,7 @@ const adminState = {
     products: [],
     priceGroups: [],
     orders: [],
+    users: [],
     catalogGallerySheets: [],
     uploadedImages: []
   }
@@ -460,6 +463,7 @@ function renderDashboard() {
   setCount('statBanners', (d.banners || []).length);
   setCount('statPrices', (d.priceGroups || []).length);
   setCount('statOrders', (d.orders || []).length);
+  setCount('statUsers', (d.users || []).length);
 
   const isOk = Boolean(d.dbStatus?.connected);
   ['mobileDbDot', 'desktopDbDot'].forEach((id) => {
@@ -479,6 +483,7 @@ function renderDashboard() {
   renderCategoriesTable();
   renderPricesList();
   renderOrdersTable();
+  renderUsersTable();
   populateSettingsForm();
   refreshAdminIcons();
 }
@@ -2548,8 +2553,17 @@ function populateSettingsForm() {
     }
   });
 
+  syncSeasonUI();
   syncAdminCashbackUI();
   renderLiveHeroPreviewFromForm();
+}
+
+function syncSeasonUI() {
+  const inp = document.getElementById('seasonThemeInp');
+  const cur = (inp && inp.value) || 'off';
+  document.querySelectorAll('#seasonOptions [data-season]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.season === cur);
+  });
 }
 
 function syncAdminCashbackUI() {
@@ -2559,6 +2573,234 @@ function syncAdminCashbackUI() {
   if (mobBadge) mobBadge.textContent = `${val}%`;
   document.querySelectorAll('#adminCashbackPresets [data-cb-preset]').forEach((btn) => {
     btn.classList.toggle('active', Number(btn.dataset.cbPreset) === val);
+  });
+}
+
+function fmtSumSpaces(n) {
+  return String(Math.max(0, Math.round(Number(n) || 0))).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+function renderUsersTable() {
+  const grid = document.getElementById('usersCardsGrid');
+  const sumEl = document.getElementById('adminUsersSummary');
+  if (!grid) return;
+
+  const all = Array.isArray(adminState.data.users) ? adminState.data.users : [];
+  const totalCbAll = all.reduce((s, u) => s + Math.max(0, Math.round(Number(u.cashbackBalance) || 0)), 0);
+  if (sumEl) {
+    sumEl.innerHTML = `Клиентов: <strong>${all.length}</strong> · Общий кешбек: <strong>${fmtSumSpaces(totalCbAll)} сум</strong>`;
+  }
+
+  const q = String(adminState.userQuery || '').trim().toLowerCase();
+  const filter = adminState.userFilter || 'all';
+
+  const list = all.filter((u) => {
+    if (filter === 'cashback' && !(Number(u.cashbackBalance) > 0)) return false;
+    if (filter === 'orders' && !(Number(u.ordersCount) > 0)) return false;
+    if (!q) return true;
+    const hay = `${u.fullName || ''} ${u.phone || ''} ${u.phoneDigits || ''} ${u.login || ''} ${u.telegram || ''} ${u.city || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (list.length === 0) {
+    grid.innerHTML = `
+      <div class="users-empty-card">
+        <i data-lucide="users"></i>
+        <strong>${all.length === 0 ? 'Зарегистрированных клиентов пока нет' : 'Никого не найдено'}</strong>
+        <span>${all.length === 0 ? 'Как только клиенты создадут аккаунт на сайте, они появятся здесь.' : 'Попробуйте изменить запрос или сбросить фильтр.'}</span>
+      </div>`;
+    refreshAdminIcons();
+    return;
+  }
+
+  grid.innerHTML = list
+    .map((u) => {
+      const uid = esc(String(u._id));
+      const name = esc(u.fullName || 'Без имени');
+      const initials = String(u.fullName || '?')
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w[0] || '')
+        .join('')
+        .toUpperCase() || '?';
+      const cb = Math.max(0, Math.round(Number(u.cashbackBalance) || 0));
+      const ordersCnt = Number(u.ordersCount) || 0;
+      const spent = Math.max(0, Math.round(Number(u.totalSpent) || 0));
+      const tg = String(u.telegram || '').replace(/^@/, '').trim();
+      const subParts = [u.phone || '', u.city || ''].filter(Boolean).map(esc).join(' · ');
+      const ordLabel = ordersCnt > 0 ? `${ordersCnt} зак. · ${fmtSumSpaces(spent)} сум` : 'Нет заказов';
+
+      return `
+        <article class="user-admin-card">
+          <div class="user-card-top">
+            <div class="user-avatar">${esc(initials)}</div>
+            <div class="user-card-id">
+              <h4>${name}</h4>
+              <div class="user-card-sub">${subParts}</div>
+            </div>
+            <button type="button" class="user-cb-pill ${cb > 0 ? 'has-cb' : ''}" data-edit-user-cb="${uid}" title="Изменить кешбек">
+              <span>${fmtSumSpaces(cb)} сум</span>
+              <i data-lucide="pencil"></i>
+            </button>
+          </div>
+
+          <div class="user-card-foot">
+            <span class="user-foot-meta">${ordLabel}</span>
+            ${
+              tg
+                ? `<a class="user-foot-tg" href="https://t.me/${encodeURIComponent(tg)}" target="_blank" rel="noopener">@${esc(tg)}</a>`
+                : ''
+            }
+          </div>
+        </article>`;
+    })
+    .join('');
+
+  refreshAdminIcons();
+}
+
+function openUserCashbackModal(userId) {
+  const user = (adminState.data.users || []).find((u) => String(u._id) === String(userId));
+  if (!user) return;
+
+  const modal = document.getElementById('editorModal');
+  const titleEl = document.getElementById('editorModalTitle');
+  const bodyEl = document.getElementById('editorModalBody');
+  const footerEl = document.getElementById('editorModalFooter');
+  if (!modal || !bodyEl) return;
+
+  const curCb = Math.max(0, Math.round(Number(user.cashbackBalance) || 0));
+  const history = Array.isArray(user.cashbackHistory) ? [...user.cashbackHistory].reverse().slice(0, 12) : [];
+
+  if (titleEl) titleEl.textContent = 'Кешбек клиента';
+  if (footerEl) {
+    footerEl.style.display = 'none';
+    footerEl.innerHTML = '';
+  }
+
+  bodyEl.innerHTML = `
+    <div class="user-cb-modal">
+      <div class="user-cb-who">
+        <strong>${esc(user.fullName || 'Без имени')}</strong>
+        <span class="user-cb-cur">${fmtSumSpaces(curCb)} сум</span>
+      </div>
+
+      <div class="user-cb-modes" id="uCbModes">
+        <button type="button" class="user-cb-mode active" data-cb-mode="set">= Задать</button>
+        <button type="button" class="user-cb-mode" data-cb-mode="add">+ Начислить</button>
+        <button type="button" class="user-cb-mode" data-cb-mode="sub">− Списать</button>
+      </div>
+
+      <div class="field">
+        <input type="text" id="uCbAmountInp" value="${fmtSumSpaces(curCb)}" inputmode="numeric" placeholder="Сумма в сумах" style="font-weight:800;font-size:17px;" />
+        <div class="user-cb-preview" id="uCbPreview"></div>
+      </div>
+
+      <input type="text" id="uCbNoteInp" maxlength="140" placeholder="Комментарий (необязательно)" />
+
+      <button type="button" class="btn btn-rose" id="uCbSaveBtn" style="width:100%;padding:12px;font-size:14px;">
+        Сохранить
+      </button>
+
+      ${
+        history.length > 0
+          ? `<details class="user-cb-details">
+              <summary>История операций (${history.length})</summary>
+              <div class="user-cb-history">
+                ${history
+                  .map((h) => {
+                    const amt = Math.round(Number(h.amount) || 0);
+                    const plus = amt > 0;
+                    const dt = h.createdAt
+                      ? new Date(h.createdAt).toLocaleDateString('ru-RU', { day: '2-digit', month: 'short' })
+                      : '';
+                    return `<div class="user-cb-h-row">
+                      <div>
+                        <strong>${esc(h.note || (plus ? 'Начисление' : 'Списание'))}</strong>
+                        <span>${esc(dt)}${h.orderNumber ? ` · ${esc(h.orderNumber)}` : ''}</span>
+                      </div>
+                      <b class="${plus ? 'pos' : 'neg'}">${plus ? '+' : '−'}${fmtSumSpaces(Math.abs(amt))}</b>
+                    </div>`;
+                  })
+                  .join('')}
+              </div>
+            </details>`
+          : ''
+      }
+    </div>
+  `;
+
+  modal.classList.add('open');
+  syncAdminModalScrollLock();
+  refreshAdminIcons();
+
+  let mode = 'set';
+  const amtInp = document.getElementById('uCbAmountInp');
+  const noteInp = document.getElementById('uCbNoteInp');
+  const previewEl = document.getElementById('uCbPreview');
+  const saveBtn = document.getElementById('uCbSaveBtn');
+
+  const parseAmt = () => Math.max(0, Number(String(amtInp?.value || '').replace(/\D/g, '')) || 0);
+  const updatePreview = () => {
+    const val = parseAmt();
+    let next = curCb;
+    if (mode === 'add') next = curCb + val;
+    else if (mode === 'sub') next = Math.max(0, curCb - val);
+    else next = val;
+    if (previewEl) {
+      previewEl.innerHTML = `Итоговый баланс: <strong>${fmtSumSpaces(next)} сум</strong>`;
+    }
+  };
+
+  document.getElementById('uCbModes')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-cb-mode]');
+    if (!btn) return;
+    const prevMode = mode;
+    mode = btn.dataset.cbMode;
+    document.querySelectorAll('#uCbModes [data-cb-mode]').forEach((b) => b.classList.toggle('active', b === btn));
+    if (amtInp) {
+      if (mode === 'set') amtInp.value = fmtSumSpaces(curCb);
+      else if (prevMode === 'set') amtInp.value = '';
+    }
+    updatePreview();
+  });
+
+  amtInp?.addEventListener('input', () => {
+    const n = parseAmt();
+    amtInp.value = amtInp.value.trim() ? fmtSumSpaces(n) : '';
+    updatePreview();
+  });
+
+  updatePreview();
+
+  saveBtn?.addEventListener('click', async () => {
+    const amount = parseAmt();
+    const note = (noteInp?.value || '').trim();
+    saveBtn.disabled = true;
+    try {
+      const res = await apiFetch(`/api/admin/users/${encodeURIComponent(String(user._id))}/cashback`, {
+        method: 'PATCH',
+        body: JSON.stringify({ mode, amount, note })
+      });
+      if (res.user) {
+        const idx = (adminState.data.users || []).findIndex((x) => String(x._id) === String(user._id));
+        if (idx >= 0) {
+          adminState.data.users[idx] = {
+            ...adminState.data.users[idx],
+            ...res.user
+          };
+        }
+      }
+      adminState.editorDirty = false;
+      closeEditorModal(true);
+      renderUsersTable();
+      showAdminToast(`Кешбек обновлён: ${fmtSumSpaces(res.user?.cashbackBalance ?? 0)} сум`);
+    } catch (err) {
+      showAdminToast(err.message || 'Ошибка при обновлении кешбека');
+    } finally {
+      saveBtn.disabled = false;
+    }
   });
 }
 
@@ -2834,6 +3076,39 @@ document.addEventListener('DOMContentLoaded', () => {
     renderOrdersTable();
   });
 
+  document.getElementById('adminUsersSearch')?.addEventListener('input', (e) => {
+    adminState.userQuery = e.target.value || '';
+    renderUsersTable();
+  });
+
+  document.getElementById('adminUsersFilterPills')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-user-filter]');
+    if (!btn) return;
+    adminState.userFilter = btn.dataset.userFilter || 'all';
+    document.querySelectorAll('#adminUsersFilterPills [data-user-filter]').forEach((b) => {
+      b.classList.toggle('active', b === btn);
+    });
+    renderUsersTable();
+  });
+
+  document.getElementById('refreshUsersBtn')?.addEventListener('click', async () => {
+    try {
+      const res = await apiFetch('/api/admin/users');
+      adminState.data.users = res.users || [];
+      const statEl = document.getElementById('statUsers');
+      if (statEl) statEl.textContent = String(adminState.data.users.length);
+      renderUsersTable();
+      showAdminToast('Список клиентов обновлён');
+    } catch (err) {
+      showAdminToast(err.message || 'Не удалось обновить список');
+    }
+  });
+
+  document.getElementById('usersCardsGrid')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-edit-user-cb]');
+    if (btn) openUserCashbackModal(btn.dataset.editUserCb);
+  });
+
   document.getElementById('logoutBtn')?.addEventListener('click', logoutAdmin);
   document.getElementById('mobileLogoutBtn')?.addEventListener('click', logoutAdmin);
   document.getElementById('closeEditorModalBtn')?.addEventListener('click', () => closeEditorModal(false));
@@ -2940,6 +3215,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     renderLiveHeroPreviewFromForm();
     showAdminToast('Шаблон применён к превью — нажмите «Сохранить», чтобы опубликовать');
+  });
+
+  document.getElementById('seasonOptions')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-season]');
+    const inp = document.getElementById('seasonThemeInp');
+    if (!btn || !inp) return;
+    inp.value = btn.dataset.season;
+    syncSeasonUI();
+    showAdminToast('Тема выбрана — нажмите «Сохранить изменения на сайте»');
   });
 
   settingsForm?.addEventListener('submit', async (e) => {

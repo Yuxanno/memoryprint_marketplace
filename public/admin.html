@@ -12,7 +12,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Manrope:wght@400;600;700;800&family=Marck+Script&family=Montserrat:wght@600;700;800;900&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="/css/admin.css?v=20" />
+  <link rel="stylesheet" href="/css/admin.css?v=25" />
 </head>
 
 <body>
@@ -83,6 +83,10 @@
         <button type="button" class="admin-nav-btn" data-tab="orders">
           <span class="nav-btn-left"><i data-lucide="shopping-bag"></i> <span>Заказы</span></span>
           <span class="nav-count-pill" id="statOrders">0</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-tab="users">
+          <span class="nav-btn-left"><i data-lucide="users"></i> <span>Клиенты</span></span>
+          <span class="nav-count-pill" id="statUsers">0</span>
         </button>
         <button type="button" class="admin-nav-btn" data-tab="settings">
           <span class="nav-btn-left"><i data-lucide="sparkles"></i> <span>Главная и Контакты</span></span>
@@ -245,6 +249,32 @@
 
           <div id="ordersCardsGrid" class="ord-list"></div>
           <div id="ordersPager" class="ord-pager"></div>
+        </div>
+      </section>
+
+      <!-- 5.5. КЛИЕНТЫ И КЕШБЕК -->
+      <section class="tab-pane" id="tab-users">
+        <div class="panel-box">
+          <div class="compact-toolbar-row">
+            <div class="compact-search-wrap">
+              <i data-lucide="search"></i>
+              <input type="text" class="admin-search" id="adminUsersSearch" placeholder="Поиск по имени, телефону, логину, Telegram..." />
+            </div>
+            <button type="button" class="btn btn-outline" id="refreshUsersBtn" title="Обновить список клиентов">
+              <i data-lucide="refresh-cw"></i> Обновить
+            </button>
+          </div>
+
+          <div class="users-filter-bar">
+            <div class="chips-row" id="adminUsersFilterPills">
+              <button type="button" class="quick-pick-chip active" data-user-filter="all">Все клиенты</button>
+              <button type="button" class="quick-pick-chip" data-user-filter="cashback">С кешбеком</button>
+              <button type="button" class="quick-pick-chip" data-user-filter="orders">С заказами</button>
+            </div>
+            <div class="users-summary-pill" id="adminUsersSummary"></div>
+          </div>
+
+          <div class="users-cards-grid" id="usersCardsGrid"></div>
         </div>
       </section>
 
@@ -422,6 +452,28 @@
               </p>
             </div>
 
+            <!-- КАРТОЧКА 4: СЕЗОННОЕ НАСТРОЕНИЕ САЙТА -->
+            <div class="settings-card season-admin-card" style="grid-column: 1 / -1;">
+              <div class="cb-admin-head">
+                <div class="cb-admin-ico"><i data-lucide="snowflake"></i></div>
+                <div class="cb-admin-head-copy">
+                  <h3>Сезонное настроение сайта</h3>
+                  <p>Гирлянда у шапки, мягкая подсветка и падающие снежинки или лепестки</p>
+                </div>
+              </div>
+              <input type="hidden" name="seasonTheme" id="seasonThemeInp" value="off" />
+              <div class="season-options" id="seasonOptions">
+                <button type="button" class="season-opt" data-season="off"><i data-lucide="power-off"></i><strong>Выключено</strong><span>Обычный вид сайта</span></button>
+                <button type="button" class="season-opt" data-season="winter"><i data-lucide="snowflake"></i><strong>Зимний вайб</strong><span>Снег и огоньки</span></button>
+                <button type="button" class="season-opt" data-season="spring"><i data-lucide="flower-2"></i><strong>Весенний вайб</strong><span>Лепестки и цветы</span></button>
+                <button type="button" class="season-opt" data-season="auto"><i data-lucide="calendar-clock"></i><strong>Авто</strong><span>Зима дек–фев, весна мар–май</span></button>
+              </div>
+              <label class="season-toggle">
+                <input type="checkbox" name="seasonParticlesOff" />
+                <span>Отключить падающие частицы (оставить только оформление) — полезно для слабых телефонов</span>
+              </label>
+            </div>
+
             <div class="settings-sticky-save" style="grid-column: 1 / -1;">
               <button type="submit" class="btn btn-rose" style="width: 100%; padding: 13px; font-size: 13.5px;">
                 <i data-lucide="save"></i> Сохранить изменения на сайте
@@ -454,6 +506,10 @@
     <button type="button" class="m-admin-tab" data-tab="orders">
       <i data-lucide="shopping-bag"></i>
       <span>Заказы</span>
+    </button>
+    <button type="button" class="m-admin-tab" data-tab="users">
+      <i data-lucide="users"></i>
+      <span>Клиенты</span>
     </button>
   </nav>
 
@@ -501,7 +557,7 @@
   </div>
 
   <script src="/vendor/lucide/lucide.min.js"></script>
-  <script src="/js/admin.js?v=29"></script>
+  <script src="/js/admin.js?v=34"></script>
 </body>
 
 </html>

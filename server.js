@@ -22,6 +22,7 @@ const seoService = require('./services/seoService');
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
+const IS_LOCAL_PREVIEW = String(process.env.LOCAL_PREVIEW || process.env.DISABLE_TG_BOT || '').toLowerCase() === 'true';
 const SITE_URL = String(process.env.SITE_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
 const CANONICAL_ORIGIN = /^https?:\/\/(?!localhost|127\.0\.0\.1|\d+\.\d+\.\d+\.\d+)/i.test(SITE_URL)
   ? SITE_URL.replace(/^http:\/\/memoryprint\.uz$/i, 'https://memoryprint.uz')
@@ -80,7 +81,7 @@ app.use('/vendor/swiper', express.static(path.join(__dirname, 'node_modules', 's
 app.use('/vendor/lucide', express.static(path.join(__dirname, 'node_modules', 'lucide', 'dist', 'umd'), { maxAge: '7d' }));
 app.use('/vendor/confetti', express.static(path.join(__dirname, 'node_modules', 'canvas-confetti', 'dist'), { maxAge: '7d' }));
 app.use('/uploads', express.static(UPLOADS_DIR, { maxAge: '7d' }));
-app.use('/catalog', express.static(path.join(__dirname, 'public', 'catalog'), { maxAge: '7d' }));
+app.use('/catalog', express.static(path.join(__dirname, 'public', 'catalog'), { maxAge: '7d', index: false, redirect: false }));
 
 // SEO: единое зеркало (редирект с www. на основной домен) и склейка дублей со слэшем в конце
 app.use((req, res, next) => {
@@ -174,7 +175,7 @@ app.get('/account', (req, res) => {
   return seoService.renderPage(req, res, CANONICAL_ORIGIN, 'account');
 });
 
-app.use(express.static(path.join(__dirname, 'public'), { index: false, redirect: false, maxAge: '1h' }));
+app.use(express.static(path.join(__dirname, 'public'), { index: false, redirect: false, maxAge: IS_LOCAL_PREVIEW ? 0 : '1h' }));
 
 // ==================== SIMPLE SIGNED TOKEN AUTH ====================
 function signAdminToken(login) {
@@ -944,6 +945,25 @@ app.delete('/api/admin/orders/:id', requireAdmin, async (req, res) => {
   }
 });
 
+// Users / Accounts & Cashback
+app.get('/api/admin/users', requireAdmin, async (_req, res) => {
+  try {
+    const users = await store.listAdminUsers();
+    res.json({ ok: true, users });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/admin/users/:id/cashback', requireAdmin, async (req, res) => {
+  try {
+    const user = await store.adjustUserCashback(req.params.id, req.body || {});
+    res.json({ ok: true, user });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 // Settings
 app.put('/api/admin/settings', requireAdmin, async (req, res) => {
   try {
@@ -971,9 +991,14 @@ app.get('*', (req, res) => {
 async function start() {
   await store.initDatabase();
   app.listen(PORT, HOST, () => {
-    console.log(`🌸 Memory Print v2.0 запущен: ${SITE_URL} (${HOST}:${PORT})`);
-    console.log(`🔐 Админ-панель:              ${SITE_URL}/admin`);
-    telegramBot.startBotPolling();
+    const localUrl = `http://localhost:${PORT}`;
+    console.log(`🌸 Memory Print v2.0 запущен: ${IS_LOCAL_PREVIEW ? localUrl : SITE_URL} (${HOST}:${PORT})`);
+    console.log(`🔐 Админ-панель:              ${IS_LOCAL_PREVIEW ? localUrl : SITE_URL}/admin`);
+    if (IS_LOCAL_PREVIEW) {
+      console.log('👀 Режим локального просмотра: Telegram-бот отключён (прод не затрагивается), кэш статики выключен.');
+    } else {
+      telegramBot.startBotPolling();
+    }
   });
 }
 

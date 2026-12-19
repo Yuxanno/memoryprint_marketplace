@@ -98,16 +98,83 @@ async function getPublicBootstrap() {
   };
 }
 
+async function listAdminUsers() {
+  assertMongo();
+  const [users, orderStats] = await Promise.all([
+    User.find().select('-passwordHash').sort({ createdAt: -1 }).limit(500).lean(),
+    Order.aggregate([
+      { $match: { userId: { $exists: true, $ne: '' } } },
+      {
+        $group: {
+          _id: '$userId',
+          ordersCount: { $sum: 1 },
+          totalSpent: { $sum: { $ifNull: ['$totalAmount', 0] } }
+        }
+      }
+    ])
+  ]);
+  const statsMap = new Map(orderStats.map((s) => [String(s._id), s]));
+  return users.map((u) => {
+    const st = statsMap.get(String(u._id));
+    return {
+      ...u,
+      ordersCount: st ? Number(st.ordersCount) || 0 : 0,
+      totalSpent: st ? Number(st.totalSpent) || 0 : 0
+    };
+  });
+}
+
+async function adjustUserCashback(userId, payload = {}) {
+  assertMongo();
+  if (!mongoose.Types.ObjectId.isValid(userId)) {
+    throw new Error('Некорректный ID пользователя');
+  }
+  const mode = ['set', 'add', 'sub'].includes(payload.mode) ? payload.mode : 'set';
+  const rawAmount = Number(payload.amount);
+  if (!Number.isFinite(rawAmount) || rawAmount < 0) {
+    throw new Error('Укажите корректную сумму (0 или больше)');
+  }
+  const cleanAmount = Math.round(rawAmount);
+  const cleanNote = String(payload.note || '').trim().slice(0, 140);
+
+  const user = await User.findById(userId).select('-passwordHash').lean();
+  if (!user) throw new Error('Аккаунт не найден');
+
+  const prev = Math.max(0, Math.round(Number(user.cashbackBalance) || 0));
+  let next = prev;
+  if (mode === 'set') next = cleanAmount;
+  else if (mode === 'add') next = prev + cleanAmount;
+  else if (mode === 'sub') next = Math.max(0, prev - cleanAmount);
+
+  const delta = next - prev;
+  const update = { $set: { cashbackBalance: next } };
+  if (delta !== 0) {
+    const entry = {
+      amount: delta,
+      type: 'adjust',
+      note: cleanNote || (delta > 0 ? 'Начисление администратором' : 'Списание администратором'),
+      createdAt: new Date()
+    };
+    update.$push = { cashbackHistory: { $each: [entry], $slice: -80 } };
+  }
+
+  const updated = await User.findByIdAndUpdate(userId, update, { new: true })
+    .select('-passwordHash')
+    .lean();
+  return updated;
+}
+
 // ==================== ADMIN FULL DATA ====================
 async function getAdminBootstrap() {
   assertMongo();
-  const [settings, categories, banners, products, priceGroups, orders] = await Promise.all([
+  const [settings, categories, banners, products, priceGroups, orders, users] = await Promise.all([
     Settings.findOne({ key: 'main' }).lean(),
     Category.find().sort({ order: 1, createdAt: 1 }).lean(),
     Banner.find().sort({ order: 1, createdAt: -1 }).lean(),
     Product.find().sort({ order: 1, createdAt: -1 }).lean(),
     PriceGroup.find().sort({ order: 1 }).lean(),
-    Order.find().sort({ createdAt: -1 }).limit(200).lean()
+    Order.find().sort({ createdAt: -1 }).limit(200).lean(),
+    listAdminUsers()
   ]);
 
   return {
@@ -118,6 +185,7 @@ async function getAdminBootstrap() {
     products,
     priceGroups,
     orders,
+    users,
     catalogGallerySheets: []
   };
 }
@@ -593,6 +661,9 @@ async function saveSettings(payload) {
     const num = Number(clean.cashbackMinRedeem);
     clean.cashbackMinRedeem = Number.isFinite(num) ? Math.max(0, Math.round(num)) : 0;
   }
+  if (clean.seasonTheme !== undefined) {
+    clean.seasonTheme = ['off', 'winter', 'spring', 'auto'].includes(clean.seasonTheme) ? clean.seasonTheme : 'off';
+  }
   return await Settings.findOneAndUpdate({ key: 'main' }, clean, { upsert: true, new: true }).lean();
 }
 
@@ -613,5 +684,7 @@ module.exports = {
   updateOrderStatus,
   updateOrder,
   deleteOrder,
+  listAdminUsers,
+  adjustUserCashback,
   saveSettings
 };

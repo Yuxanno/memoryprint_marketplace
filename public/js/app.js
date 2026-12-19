@@ -588,6 +588,8 @@ function applyBootstrapPayload(data) {
     state.activeCategory = resolveCategorySlug(state.activeCategory);
   }
   applySiteSettings();
+  window.__mpSettings = state.settings;
+  if (window.MPSeason) window.MPSeason.apply(state.settings);
   renderAllProductViews();
   renderBannersSwiper();
   renderSheetsSwiper();
@@ -1132,8 +1134,13 @@ function renderHomeCatChips() {
     moreBtn;
 }
 
+const HOME_PRODUCTS_LIMIT = 8;
+
 function renderHomeFeatured() {
   const grid = document.getElementById('homeFeaturedGrid');
+  const moreWrap = document.getElementById('homeCatalogMoreWrap');
+  const moreBtn = document.getElementById('homeCatalogMoreBtn');
+  const moreText = document.getElementById('homeCatalogMoreText');
   if (!grid) return;
   renderHomeCatChips();
 
@@ -1151,30 +1158,31 @@ function renderHomeFeatured() {
         }
       </div>`;
     grid.dataset.painted = '0';
-    const homeSentinel = document.getElementById('homeInfiniteSentinel');
-    if (homeSentinel) homeSentinel.style.display = 'none';
+    if (moreWrap) moreWrap.style.display = 'none';
     return;
   }
 
-  const key = `${feed.homeCat}|${list.length}`;
-  if (key !== feed.homeKey) {
-    feed.homeKey = key;
-    feed.homeLimit = 8;
-    grid.dataset.painted = '0';
-  }
+  const visible = list.slice(0, HOME_PRODUCTS_LIMIT);
+  grid.innerHTML = visible.map((p) => buildProductCardHtml(p, 'home')).join('');
+  grid.dataset.painted = String(visible.length);
 
-  paintFeed({
-    grid,
-    list,
-    limit: feed.homeLimit,
-    ctx: 'home',
-    sentinelId: 'homeInfiniteSentinel',
-    onMore: () => {
-      feed.homeLimit += 8;
-      renderHomeFeatured();
-      refreshIcons();
+  if (moreWrap && moreBtn && moreText) {
+    const hasMore = list.length > HOME_PRODUCTS_LIMIT;
+    moreWrap.style.display = hasMore ? 'flex' : 'none';
+    if (hasMore) {
+      const targetHref = feed.homeCat === 'all' ? '/catalog' : `/catalog/${feed.homeCat}`;
+      moreBtn.setAttribute('href', targetHref);
+      if (feed.homeCat === 'all') {
+        moreBtn.removeAttribute('data-jump-cat');
+        moreBtn.setAttribute('data-route', '/catalog');
+        moreText.textContent = `Смотреть весь каталог (${list.length} товаров)`;
+      } else {
+        moreBtn.removeAttribute('data-route');
+        moreBtn.setAttribute('data-jump-cat', feed.homeCat);
+        moreText.textContent = `Показать все в разделе (${list.length})`;
+      }
     }
-  });
+  }
 }
 
 function renderPdfPage() {
@@ -1485,9 +1493,10 @@ function renderProducts() {
   if (filtered.length === 0) {
     const isEmptyStore = state.products.length === 0;
     grid.innerHTML = `
-      <div style="grid-column: 1 / -1; background:#fff; border-radius:24px; padding:38px 20px; text-align:center; border:1.5px dashed var(--rose-200);">
-        <h3 style="font-family:var(--font-display); margin:0 0 8px;">По выбранным фильтрам ничего не найдено</h3>
-        <p style="color:var(--ink-600); margin:0 0 16px; font-size:14px;">Сбросьте фильтр или напишите нам в Telegram — изготовим ваш заказ индивидуально!</p>
+      <div class="mp-empty" style="grid-column: 1 / -1;">
+        <div class="mp-empty-art" aria-hidden="true"><i data-lucide="search-x"></i></div>
+        <h3>По выбранным фильтрам ничего не найдено</h3>
+        <p>Сбросьте фильтр или напишите нам в Telegram — изготовим ваш заказ индивидуально!</p>
         ${
           isEmptyStore
             ? `<button type="button" class="btn-primary" data-open-custom="Индивидуальный заказ">Написать в Telegram</button>`
@@ -1495,6 +1504,7 @@ function renderProducts() {
         }
       </div>`;
     document.getElementById('emptyResetCatBtn')?.addEventListener('click', resetCatalogFilters);
+    refreshIcons();
     grid.dataset.painted = '0';
     const catSentinel = document.getElementById('catInfiniteSentinel');
     if (catSentinel) catSentinel.style.display = 'none';
@@ -1823,7 +1833,7 @@ function renderProductDetailPage(idOrSlug) {
                         isVideoUrl(url)
                           ? `<video src="${escapeHtml(url)}#t=0.1" muted playsinline preload="metadata"></video>
                              <span class="pd-thumb-play"><i data-lucide="play"></i></span>`
-                          : `<img src="${escapeHtml(url)}" alt="Фото ${idx + 1}" loading="lazy" />`
+                          : `<img src="${escapeHtml(url)}" alt="Фото ${idx + 1}" decoding="async" />`
                       }
                     </button>`
                     )
@@ -1932,6 +1942,12 @@ function renderProductDetailPage(idOrSlug) {
                   </button>`
             }
           </div>
+
+          <ul class="pd-perks">
+            <li><i data-lucide="palette"></i><span><strong>Дизайн за 1 день</strong>Макет согласуем заранее</span></li>
+            <li><i data-lucide="truck"></i><span><strong>Доставка</strong>По всему Узбекистану</span></li>
+            <li><i data-lucide="shield-check"></i><span><strong>Гарантия качества</strong>Перепечатаем при браке</span></li>
+          </ul>
         </div>
       </div>
     </div>
@@ -2538,9 +2554,12 @@ function renderCartModal() {
 
   if (state.cart.length === 0) {
     listEl.innerHTML = `
-      <div style="padding:12px 14px; border-radius:13px; background:var(--rose-50); border:1px dashed var(--rose-200); text-align:center; color:var(--ink-600); font-size:12.5px;">
-        Корзина пуста — добавьте товары из каталога или прайс-листа, чтобы оформить заказ.
+      <div class="mp-empty mp-empty-sm">
+        <div class="mp-empty-art" aria-hidden="true"><i data-lucide="shopping-bag"></i></div>
+        <h3>Корзина пока пуста</h3>
+        <p>Добавьте товары из каталога или прайс-листа, чтобы оформить заказ.</p>
       </div>`;
+    refreshIcons();
     const cbBox = document.getElementById('checkoutCashbackBox');
     if (cbBox) {
       cbBox.style.display = 'none';
@@ -3565,6 +3584,17 @@ function bindStaticEvents() {
       e.preventDefault();
       e.stopPropagation();
       openQuickView(qvBtn.dataset.openQv);
+      return;
+    }
+
+    // Click on any empty area of a product card opens the detail page
+    const clickedCard = e.target.closest('.product-card[data-product-id]');
+    if (
+      clickedCard &&
+      !(e.metaKey || e.ctrlKey || e.shiftKey) &&
+      !e.target.closest('button, a, select, input, textarea, label, video, [data-lightbox-src], .mp-var-select, .mp-var-floating-menu')
+    ) {
+      openQuickView(clickedCard.dataset.productId);
       return;
     }
 

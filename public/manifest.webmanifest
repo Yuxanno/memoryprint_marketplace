@@ -1,0 +1,14 @@
+{
+  "name": "Memory Print",
+  "short_name": "Memory Print",
+  "description": "Типография и студия фотоподарков в Бухаре",
+  "lang": "ru",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fff6fa",
+  "theme_color": "#d81b60",
+  "icons": [
+    { "src": "/photo_2026-11-28_20-19-20.jpg", "sizes": "any", "type": "image/jpeg", "purpose": "any" }
+  ]
+}

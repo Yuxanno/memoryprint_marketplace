@@ -152,7 +152,7 @@ OrderSchema.index({ userId: 1, createdAt: -1 });
 const CashbackHistorySchema = new mongoose.Schema(
   {
     amount: { type: Number, required: true },
-    type: { type: String, enum: ['earn', 'spend', 'refund'], required: true },
+    type: { type: String, enum: ['earn', 'spend', 'refund', 'adjust'], required: true },
     orderNumber: { type: String, default: '' },
     orderId: { type: String, default: '' },
     note: { type: String, default: '' },
@@ -266,7 +266,9 @@ const SettingsSchema = new mongoose.Schema(
       default: 'г. Бухара · Быстрая доставка курьером и почтой по всем регионам Узбекистана'
     },
     cashbackPercent: { type: Number, default: 10 },
-    cashbackMinRedeem: { type: Number, default: 0 }
+    cashbackMinRedeem: { type: Number, default: 0 },
+    seasonTheme: { type: String, default: 'off' },
+    seasonParticlesOff: { type: Boolean, default: false }
   },
   { timestamps: true }
 );

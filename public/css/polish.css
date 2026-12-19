@@ -1,0 +1,145 @@
+/* ==========================================================================
+   Polish layer — small details that make the site feel premium.
+   Rules: only transform/opacity animations, heavy effects gated to desktop
+   pointers, everything respects prefers-reduced-motion.
+   ========================================================================== */
+
+html { scroll-behavior: smooth; scroll-padding-top: 84px; }
+
+/* ---------- Selection, scrollbar, tap highlight ---------- */
+::selection { background: var(--rose-300, #f79ebc); color: var(--plum-950, #230b16); }
+* { -webkit-tap-highlight-color: transparent; }
+
+@media (hover: hover) and (pointer: fine) {
+  html { scrollbar-width: thin; scrollbar-color: var(--rose-300, #f79ebc) transparent; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: var(--rose-300, #f79ebc);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover { background: var(--rose-400, #f26d99); background-clip: content-box; border: 3px solid transparent; }
+}
+
+/* ---------- Keyboard focus (mouse/touch users never see it) ---------- */
+:focus { outline: none; }
+:focus-visible {
+  outline: 2px solid var(--rose-500, #e5487b);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px rgba(229, 72, 123, 0.16);
+}
+
+/* ---------- Scroll progress bar ---------- */
+.mp-progress {
+  position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 9990;
+  background: linear-gradient(90deg, var(--rose-400, #f26d99), var(--rose-600, #cf3468));
+  transform: scaleX(0); transform-origin: 0 50%;
+  pointer-events: none; will-change: transform;
+}
+
+/* ---------- Back to top ---------- */
+.mp-top {
+  position: fixed; left: 16px; bottom: 22px; z-index: 86;
+  width: 44px; height: 44px; border-radius: 50%;
+  display: grid; place-items: center; padding: 0; cursor: pointer;
+  border: 1px solid var(--border-card, rgba(232, 178, 198, .44));
+  background: rgba(255, 255, 255, .94); color: var(--rose-600, #cf3468);
+  box-shadow: var(--shadow-md, 0 18px 46px rgba(110, 28, 58, .11));
+  opacity: 0; transform: translateY(14px) scale(.9); pointer-events: none;
+  transition: opacity .25s ease, transform .25s ease, background .2s ease, color .2s ease;
+}
+.mp-top.show { opacity: 1; transform: none; pointer-events: auto; }
+.mp-top:hover { background: var(--rose-500, #e5487b); color: #fff; }
+.mp-top svg { width: 20px; height: 20px; }
+@media (max-width: 900px) {
+  .mp-top { bottom: calc(82px + env(safe-area-inset-bottom, 0px)); left: 12px; width: 42px; height: 42px; }
+  body.is-product-detail .mp-top { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* ---------- Skeleton loading cards ---------- */
+.sk-card {
+  border-radius: var(--radius-lg, 24px); overflow: hidden; background: #fff;
+  border: 1px solid var(--border-card, rgba(232, 178, 198, .44));
+  pointer-events: none;
+}
+.sk-box, .sk-line {
+  position: relative; overflow: hidden; background: var(--rose-100, #fde9f1);
+}
+.sk-box::after, .sk-line::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, .75) 50%, transparent 80%);
+  transform: translateX(-100%); animation: sk-shimmer 1.4s ease-in-out infinite;
+}
+.sk-box { aspect-ratio: 1 / 1; }
+.sk-body { padding: 14px 14px 16px; display: grid; gap: 10px; }
+.sk-line { height: 12px; border-radius: 6px; }
+.sk-line.w70 { width: 70%; }
+.sk-line.w45 { width: 45%; height: 16px; }
+.sk-line.btn { height: 38px; border-radius: 12px; margin-top: 4px; }
+@keyframes sk-shimmer { to { transform: translateX(100%); } }
+
+/* ---------- Micro-interactions ---------- */
+@keyframes mp-bump { 0% { transform: scale(1); } 35% { transform: scale(1.45); } 70% { transform: scale(.92); } 100% { transform: scale(1); } }
+.mp-bump { animation: mp-bump .45s cubic-bezier(.34, 1.56, .64, 1); }
+
+@keyframes mp-heart { 0% { transform: scale(1); } 30% { transform: scale(1.4); } 60% { transform: scale(.9); } 100% { transform: scale(1); } }
+.card-tool-btn.mp-pop svg, .mp-fav-pop svg { animation: mp-heart .5s cubic-bezier(.34, 1.56, .64, 1); }
+
+/* Touch devices: instant tactile feedback instead of hover */
+@media (hover: none) {
+  .product-card:active, .home-more-btn:active { transform: scale(.985); transition: transform .12s ease; }
+  button:active { transition-duration: .1s; }
+}
+
+/* Desktop only: 3D tilt on product cards */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .product-card.mp-tilting {
+    transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-4px);
+    transition: transform .12s ease-out, box-shadow .2s ease;
+    will-change: transform;
+  }
+}
+
+/* ---------- Footer: skip rendering until near viewport ---------- */
+.site-footer { content-visibility: auto; contain-intrinsic-size: auto 420px; }
+
+/* ---------- Reduced motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .sk-box::after, .sk-line::after, .mp-bump, .card-tool-btn.mp-pop svg, .mp-fav-pop svg { animation: none !important; }
+  .mp-top { transition: opacity .01s; }
+}
+
+/* ---------- Empty states (catalog / cart) ---------- */
+.mp-empty {
+  background: #fff; border-radius: var(--radius-lg, 24px); padding: 40px 20px 36px;
+  text-align: center; border: 1.5px dashed var(--rose-200, #fbd0df);
+  display: grid; justify-items: center; gap: 8px;
+}
+.mp-empty h3 { margin: 6px 0 0; font-family: var(--font-display); font-size: 18px; color: var(--ink-950, #210e16); }
+.mp-empty p { margin: 0 0 12px; max-width: 420px; color: var(--ink-600, #694d59); font-size: 14px; line-height: 1.5; }
+.mp-empty-art {
+  width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center;
+  color: var(--rose-500, #e5487b);
+  background: radial-gradient(circle at 30% 25%, #fff 0%, var(--rose-100, #fde9f1) 55%, var(--rose-200, #fbd0df) 100%);
+  box-shadow: 0 0 0 8px rgba(251, 208, 223, .35);
+  animation: mp-float 3.6s ease-in-out infinite;
+}
+.mp-empty-art svg { width: 36px; height: 36px; }
+.mp-empty-sm { padding: 22px 14px 20px; border-radius: 16px; background: var(--rose-50, #fff6fa); }
+.mp-empty-sm .mp-empty-art { width: 64px; height: 64px; box-shadow: 0 0 0 6px rgba(251, 208, 223, .35); }
+.mp-empty-sm .mp-empty-art svg { width: 28px; height: 28px; }
+.mp-empty-sm h3 { font-size: 15px; }
+.mp-empty-sm p { font-size: 12.5px; margin-bottom: 0; }
+@keyframes mp-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .mp-empty-art { animation: none; } }
+
+/* Whole product card is clickable (opens detail page) */
+.product-card[data-product-id] { cursor: pointer; }
+.product-card button, .product-card select, .product-card a { cursor: pointer; }

@@ -9,7 +9,10 @@ const CHAT_IDS = String(process.env.TELEGRAM_CHAT_ID || '')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
-const SITE_URL = String(process.env.SITE_URL || '').trim().replace(/\/+$/, '');
+const RAW_SITE_URL = String(process.env.SITE_URL || '').trim().replace(/\/+$/, '');
+const SITE_URL = /^https?:\/\/(?!localhost|127\.0\.0\.1|\d+\.\d+\.\d+\.\d+)/i.test(RAW_SITE_URL)
+  ? RAW_SITE_URL.replace(/^http:\/\/memoryprint\.uz$/i, 'https://memoryprint.uz')
+  : 'https://memoryprint.uz';
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
 const STATUS_META = {
@@ -465,6 +468,10 @@ async function sendOrderToChat(chatId, order) {
 }
 
 async function notifyOrder(order) {
+  if (String(process.env.LOCAL_PREVIEW || process.env.DISABLE_TG_BOT || '').toLowerCase() === 'true') {
+    console.log(`[TelegramBot] Пропуск уведомления в локальном просмотре: ${order?.orderNumber || ''}`);
+    return { ok: true, skipped: true };
+  }
   if (!BOT_TOKEN || CHAT_IDS.length === 0) return { ok: false, skipped: true };
 
   const results = await Promise.allSettled(
