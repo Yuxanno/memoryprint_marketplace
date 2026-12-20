@@ -12,7 +12,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Manrope:wght@400;600;700;800&family=Marck+Script&family=Montserrat:wght@600;700;800;900&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="/css/admin.css?v=25" />
+  <link rel="stylesheet" href="/css/admin.css?v=30" />
 </head>
 
 <body>
@@ -281,13 +281,6 @@
       <!-- 6. УДОБНОЕ ОФОРМЛЕНИЕ ГЛАВНОЙ И КОНТАКТОВ (ДЛЯ ТЕЛЕФОНА И ПК) -->
       <section class="tab-pane" id="tab-settings">
         <div class="panel-box">
-          <div class="compact-panel-bar" style="margin-bottom: 12px;">
-            <div>
-              <h2>Оформление главной и контакты</h2>
-              <span>Быстрая настройка контактов, заголовка и темы сайта с телефона и ПК</span>
-            </div>
-          </div>
-
           <div class="desktop-only-settings-notice">
             <i data-lucide="monitor"></i>
             <strong>Доступно только с компьютера</strong>
@@ -296,11 +289,21 @@
           </div>
 
           <form id="settingsForm" class="clean-settings-layout">
-            <!-- ЛЕВАЯ КОЛОНКА (НА ПК) / ПЕРВЫЙ БЛОК (НА ТЕЛЕФОНЕ): КОНТАКТЫ И МЕССЕНДЖЕРЫ -->
-            <div class="clean-settings-card">
+            <div class="settings-top-actions" id="settingsTopBar" style="grid-column: 1 / -1;">
+              <div style="min-width:0;">
+                <h2>Оформление главной и контакты</h2>
+                <span id="settingsDirtyNotice">Все изменения применяются на сайте сразу после сохранения</span>
+              </div>
+              <button type="submit" class="btn btn-rose settings-save-top-btn">
+                <i data-lucide="save"></i> Сохранить
+              </button>
+            </div>
+
+            <!-- 1. КОНТАКТЫ И АДРЕС -->
+            <div class="clean-settings-card" data-settings-section="Контакты, Telegram и адрес">
               <div class="clean-settings-card-head">
                 <span class="step-badge-num">1</span>
-                <strong>Контакты, Telegram, WhatsApp и адрес</strong>
+                <strong>Контакты, Telegram и адрес</strong>
               </div>
 
               <div class="form-grid-admin">
@@ -309,7 +312,7 @@
                   <input type="text" name="brandName" required placeholder="Memory Print" />
                 </div>
                 <div class="field">
-                  <label>Телефон (автоформат +998) *</label>
+                  <label>Телефон (+998) *</label>
                   <input type="tel" name="phoneDisplay" id="adminPhoneMaskInp" placeholder="+998 (93) 000-53-38" />
                 </div>
                 <div class="field">
@@ -332,15 +335,73 @@
               <input type="hidden" name="whatsapp" id="adminWhatsappAutoInp" />
             </div>
 
-            <!-- ПРАВАЯ КОЛОНКА (НА ПК) / ВТОРОЙ БЛОК (НА ТЕЛЕФОНЕ): ОФОРМЛЕНИЕ ГЛАВНОЙ СТРАНИЦЫ -->
-            <div class="clean-settings-card">
+            <!-- 2. КЕШБЕК-ПРОГРАММА -->
+            <div class="clean-settings-card settings-cashback-card" id="adminCashbackCard" data-settings-section="Кешбек-программа">
               <div class="clean-settings-card-head">
                 <span class="step-badge-num">2</span>
+                <strong>Кешбек-программа</strong>
+              </div>
+
+              <div class="cb-admin-presets" id="adminCashbackPresets">
+                <span class="cb-admin-presets-lbl">Быстрый процент:</span>
+                <div class="cb-admin-preset-row">
+                  <button type="button" class="cb-preset-chip" data-cb-preset="0">0%</button>
+                  <button type="button" class="cb-preset-chip" data-cb-preset="5">5%</button>
+                  <button type="button" class="cb-preset-chip" data-cb-preset="10">10%</button>
+                  <button type="button" class="cb-preset-chip" data-cb-preset="15">15%</button>
+                  <button type="button" class="cb-preset-chip" data-cb-preset="20">20%</button>
+                </div>
+              </div>
+
+              <div class="form-grid-admin">
+                <div class="field">
+                  <label>Процент (%)</label>
+                  <div class="cb-stepper-input">
+                    <button type="button" class="cb-step-btn" id="cbPctMinusBtn" aria-label="Уменьшить на 1%">−</button>
+                    <input type="number" name="cashbackPercent" id="adminCashbackPercentInp" min="0" max="100" step="1" value="10" placeholder="10" inputmode="numeric" />
+                    <button type="button" class="cb-step-btn" id="cbPctPlusBtn" aria-label="Увеличить на 1%">+</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>Мин. порог списания (сум)</label>
+                  <input type="text" name="cashbackMinRedeem" id="adminCashbackMinRedeemInp" value="0" placeholder="0" inputmode="numeric" />
+                </div>
+              </div>
+              <p style="margin: 2px 0 0; font-size: 11.5px; color: var(--ink-600); line-height: 1.45;">
+                Начисляется после статуса «Выполнен». Порог <strong>0</strong> = можно списать любую сумму сразу.
+              </p>
+            </div>
+
+            <!-- 3. СЕЗОННОЕ НАСТРОЕНИЕ САЙТА -->
+            <div class="clean-settings-card season-admin-card" style="grid-column: 1 / -1;" data-settings-section="Сезонное настроение сайта">
+              <div class="clean-settings-card-head">
+                <span class="step-badge-num">3</span>
+                <strong>Сезонное настроение сайта</strong>
+              </div>
+              <input type="hidden" name="seasonTheme" id="seasonThemeInp" value="off" />
+              <div class="season-options" id="seasonOptions">
+                <button type="button" class="season-opt" data-season="off"><i data-lucide="power-off"></i><strong>Выключено</strong><span>Обычный вид</span></button>
+                <button type="button" class="season-opt" data-season="winter"><i data-lucide="snowflake"></i><strong>Зима</strong><span>Снег и гирлянда</span></button>
+                <button type="button" class="season-opt" data-season="spring"><i data-lucide="flower-2"></i><strong>Весна</strong><span>Сакура и мята</span></button>
+                <button type="button" class="season-opt" data-season="summer"><i data-lucide="sun"></i><strong>Лето</strong><span>Солнце и флажки</span></button>
+                <button type="button" class="season-opt" data-season="autumn"><i data-lucide="leaf"></i><strong>Осень</strong><span>Листья и янтарь</span></button>
+                <button type="button" class="season-opt" data-season="auto"><i data-lucide="calendar-clock"></i><strong>Авто</strong><span>По календарю</span></button>
+              </div>
+              <label class="season-toggle">
+                <input type="checkbox" name="seasonParticlesOff" />
+                <span>Отключить падающие частицы (оставить только оформление) — полезно для слабых телефонов</span>
+              </label>
+            </div>
+
+            <!-- 4. ОФОРМЛЕНИЕ ГЛАВНОЙ СТРАНИЦЫ -->
+            <div class="clean-settings-card" style="grid-column: 1 / -1;" data-settings-section="Оформление главного экрана">
+              <div class="clean-settings-card-head">
+                <span class="step-badge-num">4</span>
                 <strong>Оформление главного экрана (шаблон в 1 клик)</strong>
               </div>
 
               <!-- Готовые шаблоны настроения главной страницы -->
-              <div class="chips-row settings-mood-strip" id="heroMoodPresets" style="margin-bottom: 10px;">
+              <div class="chips-row settings-mood-strip" id="heroMoodPresets">
                 <button type="button" class="quick-pick-chip" data-mood="classic">
                   <i data-lucide="heart"></i> Фирменный
                 </button>
@@ -358,47 +419,32 @@
                 </button>
               </div>
 
-              <!-- Компактное живое превью главного экрана -->
-              <div class="live-hero-preview" id="liveHeroPreviewBox"></div>
-
-              <div class="form-grid-admin">
-                <div class="field">
-                  <label>Начало заголовка</label>
-                  <input type="text" name="heroTitleStart" placeholder="Memory Print —" />
-                </div>
-                <div class="field">
-                  <label>Рукописный акцент</label>
-                  <input type="text" name="heroTitleAccent" placeholder="Воплощаем ваши идеи" />
-                </div>
-                <div class="field">
-                  <label>Окончание заголовка</label>
-                  <input type="text" name="heroTitleEnd" placeholder="в жизнь!" />
-                </div>
-                <div class="field">
-                  <label>Верхний мини-слоган</label>
-                  <input type="text" name="heroBadge" placeholder="Маленькая деталь с большим смыслом" />
-                </div>
-
-                <div class="field full">
-                  <label>Короткое описание студии под заголовком</label>
-                  <textarea name="heroSubtitle" rows="2" style="min-height: 62px;"></textarea>
+              <div class="settings-hero-split">
+                <div class="form-grid-admin">
+                  <div class="field">
+                    <label>Начало заголовка</label>
+                    <input type="text" name="heroTitleStart" placeholder="Memory Print —" />
+                  </div>
+                  <div class="field">
+                    <label>Рукописный акцент</label>
+                    <input type="text" name="heroTitleAccent" placeholder="Воплощаем ваши идеи" />
+                  </div>
+                  <div class="field full">
+                    <label>Окончание заголовка</label>
+                    <input type="text" name="heroTitleEnd" placeholder="в жизнь!" />
+                  </div>
+                  <div class="field full">
+                    <label>Описание под заголовком</label>
+                    <textarea name="heroSubtitle" rows="3" style="min-height: 76px;"></textarea>
+                  </div>
                 </div>
 
-                <div class="field full">
-                  <label style="display: flex; align-items: center; gap: 8px; color: var(--ink-950); cursor: pointer;">
-                    <input type="checkbox" name="promoRibbonActive" id="promoRibbonToggle" style="width: auto;" />
-                    <span>Показывать акционную строку под шапкой сайта</span>
-                  </label>
-                </div>
-
-                <div class="field full" id="promoRibbonTextField">
-                  <label>Текст акционной строки</label>
-                  <input type="text" name="promoRibbonText"
-                    placeholder="Праздничная упаковка с лентой к подарочным наборам!" />
-                </div>
+                <!-- Живое превью главного экрана (как на сайте) -->
+                <div class="live-hero-preview" id="liveHeroPreviewBox"></div>
               </div>
 
               <!-- Скрытые поля для обратной совместимости настроек -->
+              <input type="hidden" name="heroBadge" />
               <input type="hidden" name="heroAccentTheme" id="heroAccentThemeInput" value="rose" />
               <input type="hidden" name="heroStampText" />
               <input type="hidden" name="heroQuoteText" />
@@ -408,76 +454,8 @@
               <input type="hidden" name="rotatingSlogansCsv" />
               <input type="hidden" name="catalogEyebrow" />
               <input type="hidden" name="catalogTitle" />
-            </div>
-
-            <!-- КАРТОЧКА 3: КЕШБЕК-ПРОГРАММА -->
-            <div class="settings-card settings-cashback-card" id="adminCashbackCard" style="grid-column: 1 / -1;">
-              <div class="cb-admin-head">
-                <div class="cb-admin-ico">
-                  <i data-lucide="gift"></i>
-                </div>
-                <div class="cb-admin-head-copy">
-                  <h3>Кешбек-программа для клиентов</h3>
-                  <p>Начисляется после статуса «Выполнен», суммируется и никогда не сгорает</p>
-                </div>
-              </div>
-
-              <div class="cb-admin-presets" id="adminCashbackPresets">
-                <span class="cb-admin-presets-lbl">Быстрый выбор процента:</span>
-                <div class="cb-admin-preset-row">
-                  <button type="button" class="cb-preset-chip" data-cb-preset="0">0%</button>
-                  <button type="button" class="cb-preset-chip" data-cb-preset="5">5%</button>
-                  <button type="button" class="cb-preset-chip" data-cb-preset="10">10%</button>
-                  <button type="button" class="cb-preset-chip" data-cb-preset="15">15%</button>
-                  <button type="button" class="cb-preset-chip" data-cb-preset="20">20%</button>
-                </div>
-              </div>
-
-              <div class="form-grid-admin">
-                <div class="field">
-                  <label>Процент кешбека (%)</label>
-                  <div class="cb-stepper-input">
-                    <button type="button" class="cb-step-btn" id="cbPctMinusBtn" aria-label="Уменьшить на 1%">−</button>
-                    <input type="number" name="cashbackPercent" id="adminCashbackPercentInp" min="0" max="100" step="1" value="10" placeholder="10" inputmode="numeric" />
-                    <button type="button" class="cb-step-btn" id="cbPctPlusBtn" aria-label="Увеличить на 1%">+</button>
-                  </div>
-                </div>
-                <div class="field">
-                  <label>Минимальный порог списания (сум, 0 = без порога)</label>
-                  <input type="number" name="cashbackMinRedeem" id="adminCashbackMinRedeemInp" min="0" step="5000" value="0" placeholder="0" inputmode="numeric" />
-                </div>
-              </div>
-              <p style="margin: 10px 0 0; font-size: 12px; color: var(--ink-600); line-height: 1.5;">
-                Если порог равен <strong>0</strong>, клиент может списать любую накопленную сумму (в пределах своего баланса и цены заказа) сразу при следующем заказе.
-              </p>
-            </div>
-
-            <!-- КАРТОЧКА 4: СЕЗОННОЕ НАСТРОЕНИЕ САЙТА -->
-            <div class="settings-card season-admin-card" style="grid-column: 1 / -1;">
-              <div class="cb-admin-head">
-                <div class="cb-admin-ico"><i data-lucide="snowflake"></i></div>
-                <div class="cb-admin-head-copy">
-                  <h3>Сезонное настроение сайта</h3>
-                  <p>Гирлянда у шапки, мягкая подсветка и падающие снежинки или лепестки</p>
-                </div>
-              </div>
-              <input type="hidden" name="seasonTheme" id="seasonThemeInp" value="off" />
-              <div class="season-options" id="seasonOptions">
-                <button type="button" class="season-opt" data-season="off"><i data-lucide="power-off"></i><strong>Выключено</strong><span>Обычный вид сайта</span></button>
-                <button type="button" class="season-opt" data-season="winter"><i data-lucide="snowflake"></i><strong>Зимний вайб</strong><span>Снег и огоньки</span></button>
-                <button type="button" class="season-opt" data-season="spring"><i data-lucide="flower-2"></i><strong>Весенний вайб</strong><span>Лепестки и цветы</span></button>
-                <button type="button" class="season-opt" data-season="auto"><i data-lucide="calendar-clock"></i><strong>Авто</strong><span>Зима дек–фев, весна мар–май</span></button>
-              </div>
-              <label class="season-toggle">
-                <input type="checkbox" name="seasonParticlesOff" />
-                <span>Отключить падающие частицы (оставить только оформление) — полезно для слабых телефонов</span>
-              </label>
-            </div>
-
-            <div class="settings-sticky-save" style="grid-column: 1 / -1;">
-              <button type="submit" class="btn btn-rose" style="width: 100%; padding: 13px; font-size: 13.5px;">
-                <i data-lucide="save"></i> Сохранить изменения на сайте
-              </button>
+              <input type="hidden" name="promoRibbonActive" />
+              <input type="hidden" name="promoRibbonText" />
             </div>
           </form>
         </div>
@@ -557,7 +535,7 @@
   </div>
 
   <script src="/vendor/lucide/lucide.min.js"></script>
-  <script src="/js/admin.js?v=34"></script>
+  <script src="/js/admin.js?v=36"></script>
 </body>
 
 </html>

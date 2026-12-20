@@ -395,13 +395,111 @@ function syncMobileBarsVisibility(loggedIn) {
   if (mt) mt.style.display = loggedIn ? '' : 'none';
 }
 
-function logoutAdmin() {
+const SETTINGS_FIELD_SECTION = {
+  brandName: 'Контакты, Telegram и адрес',
+  phoneDisplay: 'Контакты, Telegram и адрес',
+  telegram: 'Контакты, Telegram и адрес',
+  instagram: 'Контакты, Telegram и адрес',
+  city: 'Контакты, Telegram и адрес',
+  workingHours: 'Контакты, Telegram и адрес',
+  cashbackPercent: 'Кешбек-программа',
+  cashbackMinRedeem: 'Кешбек-программа',
+  seasonTheme: 'Сезонное настроение сайта',
+  seasonParticlesOff: 'Сезонное настроение сайта',
+  heroTitleStart: 'Оформление главного экрана',
+  heroTitleAccent: 'Оформление главного экрана',
+  heroTitleEnd: 'Оформление главного экрана',
+  heroSubtitle: 'Оформление главного экрана'
+};
+
+function readSettingsSnapshot() {
+  const form = document.getElementById('settingsForm');
+  const snap = {};
+  if (!form) return snap;
+  Object.keys(SETTINGS_FIELD_SECTION).forEach((name) => {
+    const el = form.elements[name];
+    if (!el) return;
+    if (el.type === 'checkbox') snap[name] = Boolean(el.checked);
+    else if (name === 'cashbackMinRedeem' || name === 'phoneDisplay') snap[name] = String(el.value || '').replace(/\D/g, '');
+    else snap[name] = String(el.value || '').trim();
+  });
+  return snap;
+}
+
+function getDirtySettingsSections() {
+  if (!adminState.settingsBaseline) return [];
+  const cur = readSettingsSnapshot();
+  const changed = new Set();
+  Object.keys(SETTINGS_FIELD_SECTION).forEach((name) => {
+    if (String(cur[name] ?? '') !== String(adminState.settingsBaseline[name] ?? '')) {
+      changed.add(SETTINGS_FIELD_SECTION[name]);
+    }
+  });
+  return Array.from(changed);
+}
+
+function syncSettingsDirtyUI() {
+  const dirty = getDirtySettingsSections();
+  const bar = document.getElementById('settingsTopBar');
+  const notice = document.getElementById('settingsDirtyNotice');
+  const hasDirty = dirty.length > 0;
+  if (bar) bar.classList.toggle('is-dirty', hasDirty);
+  if (notice) {
+    notice.textContent = hasDirty
+      ? `Не сохранено: ${dirty.join(', ')}`
+      : 'Все изменения применяются на сайте сразу после сохранения';
+  }
+  document.querySelectorAll('#settingsForm [data-settings-section]').forEach((card) => {
+    card.classList.toggle('is-section-dirty', dirty.includes(card.dataset.settingsSection));
+  });
+}
+
+function resetSettingsFormToSaved() {
+  populateSettingsForm();
+}
+
+function logoutAdmin(force = false) {
+  if (!force) {
+    const dirty = getDirtySettingsSections();
+    if (dirty.length > 0) {
+      openDeleteConfirmation({
+        title: 'Есть несохранённые изменения',
+        desc: `Вы изменили разделы: ${dirty.join(', ')}. Выйти без сохранения?`,
+        icon: 'alert-triangle',
+        confirmLabel: 'Выйти без сохранения',
+        cancelLabel: 'Остаться',
+        onConfirm: () => {
+          adminState.settingsBaseline = null;
+          logoutAdmin(true);
+        }
+      });
+      return;
+    }
+  }
   adminState.editorDirty = false;
+  adminState.settingsBaseline = null;
   window.location.replace('/account');
 }
 
-function switchAdminTab(tabName, updateUrl = true) {
+function switchAdminTab(tabName, updateUrl = true, force = false) {
   const safeTab = ADMIN_TABS.includes(tabName) ? tabName : 'products';
+  if (!force && adminState.activeTab === 'settings' && safeTab !== 'settings') {
+    const dirty = getDirtySettingsSections();
+    if (dirty.length > 0) {
+      openDeleteConfirmation({
+        title: 'Сохранить изменения?',
+        desc: `Вы изменили разделы: ${dirty.join(', ')}. Если перейти сейчас, правки потеряются.`,
+        icon: 'alert-triangle',
+        confirmLabel: 'Уйти без сохранения',
+        cancelLabel: 'Остаться',
+        onConfirm: () => {
+          resetSettingsFormToSaved();
+          switchAdminTab(safeTab, updateUrl, true);
+        }
+      });
+      return;
+    }
+  }
   adminState.activeTab = safeTab;
   document.querySelectorAll('[data-tab]').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === safeTab);
@@ -2479,52 +2577,29 @@ function renderLiveHeroPreviewFromForm() {
   };
 
   box.innerHTML = `
-    <div class="live-hero-topbar">
-      <span>● ${esc(val('topBarLeft', 'г. Бухара · Доставка по всему Узбекистану'))}</span>
-      <span style="color:#ff9ec0;">${esc(firstSlogan)}</span>
-    </div>
-    ${
-      ribbonOn && ribbonTxt
-        ? `<div style="background:#fde6f0;color:var(--rose-600);padding:5px 12px;font-size:11.5px;font-weight:800;text-align:center;border-bottom:1px solid #f7c2d7;">
-            ${esc(ribbonTxt)}
-          </div>`
-        : ''
-    }
-    <div class="live-hero-body">
-      <div>
-        <span class="ui-badge rose" style="margin-bottom:8px;">${esc(val('heroBadge', 'Слоган студии'))}</span>
-        <div style="font-family:'Montserrat',sans-serif;font-size:21px;font-weight:900;line-height:1.15;margin-bottom:8px;">
+    <div class="live-hero-modern">
+      <div class="live-hero-modern-left">
+        <div class="live-hero-modern-title">
           ${esc(val('heroTitleStart', 'Memory Print —'))}<br />
-          <span style="font-family:'Marck Script',cursive;font-weight:400;font-size:26px;background:${
+          <span style="font-family:'Marck Script',cursive;font-weight:400;font-size:25px;background:${
             accentGradients[accent] || accentGradients.rose
           };-webkit-background-clip:text;background-clip:text;color:transparent;">
             ${esc(val('heroTitleAccent', 'Воплощаем ваши идеи'))}
-          </span>
+          </span><br />
           ${esc(val('heroTitleEnd', 'в жизнь!'))}
         </div>
-        <p style="font-size:12px;color:var(--ink-500);margin:0 0 12px;">
-          ${esc(val('heroSubtitle', ''))}
-        </p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <span class="btn btn-rose" style="padding:7px 14px;font-size:11.5px;pointer-events:none;">
-            ${esc(val('heroPrimaryBtn', 'Каталог'))}
-          </span>
-          <span class="btn btn-outline" style="padding:7px 14px;font-size:11.5px;pointer-events:none;border-style:dashed;">
-            ${esc(val('heroSecondaryBtn', 'Свой дизайн в TG'))}
-          </span>
+        <p class="live-hero-modern-sub">${esc(val('heroSubtitle', ''))}</p>
+        <div class="live-hero-modern-btns">
+          <span class="btn btn-rose" style="padding:7px 13px;font-size:11px;pointer-events:none;">Открыть каталог</span>
+          <span class="btn btn-outline" style="padding:7px 13px;font-size:11px;pointer-events:none;border-style:dashed;">Свой дизайн в TG</span>
         </div>
       </div>
 
-      <div style="background:linear-gradient(155deg,#fdeaf1,#fdf0e6);border:1px solid #f2bfd2;border-radius:18px;padding:14px;position:relative;">
-        <span style="position:absolute;top:-10px;right:12px;background:var(--rose-500);color:#fff;font-family:'Caveat',cursive;font-size:16px;padding:2px 11px;border-radius:10px;transform:rotate(3deg);">
-          ${esc(val('heroStampText', 'С любовью'))}
-        </span>
-        <div style="background:#fff;border-radius:13px;padding:11px;display:flex;align-items:center;gap:10px;margin-top:8px;">
-          <img src="/photo_2026-11-28_20-19-20.jpg" style="width:38px;height:38px;border-radius:50%;object-fit:cover;" alt="" />
-          <span style="font-family:'Marck Script',cursive;font-size:17px;line-height:1.15;">
-            ${esc(val('heroQuoteText', 'Идеи, которые сохраняют ваши воспоминания'))}
-          </span>
-        </div>
+      <div class="live-hero-bento">
+        <div class="lhb-tile"><strong>Фотокниги</strong><span>от 60 000 сум</span></div>
+        <div class="lhb-tile"><strong>Полароиды</strong><span>от 4 000 сум</span></div>
+        <div class="lhb-tile"><strong>Полиграфия</strong><span>от 700 сум/шт</span></div>
+        <div class="lhb-tile"><strong>PDF-файлы</strong><span>от 50 000 сум</span></div>
       </div>
     </div>
   `;
@@ -2547,7 +2622,8 @@ function populateSettingsForm() {
     } else if (el.name === 'cashbackPercent') {
       el.value = s.cashbackPercent !== undefined && s.cashbackPercent !== null ? s.cashbackPercent : 10;
     } else if (el.name === 'cashbackMinRedeem') {
-      el.value = s.cashbackMinRedeem !== undefined && s.cashbackMinRedeem !== null ? s.cashbackMinRedeem : 0;
+      const raw = s.cashbackMinRedeem !== undefined && s.cashbackMinRedeem !== null ? Number(s.cashbackMinRedeem) : 0;
+      el.value = fmtSumSpaces(raw);
     } else if (s[el.name] !== undefined) {
       el.value = s[el.name];
     }
@@ -2556,6 +2632,8 @@ function populateSettingsForm() {
   syncSeasonUI();
   syncAdminCashbackUI();
   renderLiveHeroPreviewFromForm();
+  adminState.settingsBaseline = readSettingsSnapshot();
+  syncSettingsDirtyUI();
 }
 
 function syncSeasonUI() {
@@ -3109,8 +3187,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btn) openUserCashbackModal(btn.dataset.editUserCb);
   });
 
-  document.getElementById('logoutBtn')?.addEventListener('click', logoutAdmin);
-  document.getElementById('mobileLogoutBtn')?.addEventListener('click', logoutAdmin);
+  document.getElementById('logoutBtn')?.addEventListener('click', () => logoutAdmin(false));
+  document.getElementById('mobileLogoutBtn')?.addEventListener('click', () => logoutAdmin(false));
   document.getElementById('closeEditorModalBtn')?.addEventListener('click', () => closeEditorModal(false));
 
   const editorBodyEl = document.getElementById('editorModalBody');
@@ -3176,6 +3254,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const clamped = Math.max(0, Math.min(100, Math.round(Number(next) || 0)));
     cbPctInp.value = String(clamped);
     syncAdminCashbackUI();
+    syncSettingsDirtyUI();
   };
   cbPctInp?.addEventListener('input', syncAdminCashbackUI);
   document.getElementById('cbPctMinusBtn')?.addEventListener('click', () => setCbPct((Number(cbPctInp?.value) || 0) - 1));
@@ -3187,8 +3266,23 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   document.getElementById('mobileCashbackQuickBtn')?.addEventListener('click', openCashbackQuickModal);
 
-  settingsForm?.addEventListener('input', renderLiveHeroPreviewFromForm);
-  settingsForm?.addEventListener('change', renderLiveHeroPreviewFromForm);
+  settingsForm?.addEventListener('input', () => {
+    renderLiveHeroPreviewFromForm();
+    syncSettingsDirtyUI();
+  });
+  settingsForm?.addEventListener('change', () => {
+    renderLiveHeroPreviewFromForm();
+    syncSettingsDirtyUI();
+  });
+
+  window.addEventListener('beforeunload', (e) => {
+    const dirty = getDirtySettingsSections();
+    if (dirty.length > 0) {
+      e.preventDefault();
+      e.returnValue = `Несохранённые разделы: ${dirty.join(', ')}`;
+      return e.returnValue;
+    }
+  });
 
   document.getElementById('heroAccentSwatches')?.addEventListener('click', (e) => {
     const dot = e.target.closest('[data-accent]');
@@ -3214,6 +3308,7 @@ document.addEventListener('DOMContentLoaded', () => {
       d.classList.toggle('active', d.dataset.accent === (preset.heroAccentTheme || 'rose'));
     });
     renderLiveHeroPreviewFromForm();
+    syncSettingsDirtyUI();
     showAdminToast('Шаблон применён к превью — нажмите «Сохранить», чтобы опубликовать');
   });
 
@@ -3223,7 +3318,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!btn || !inp) return;
     inp.value = btn.dataset.season;
     syncSeasonUI();
-    showAdminToast('Тема выбрана — нажмите «Сохранить изменения на сайте»');
+    syncSettingsDirtyUI();
+    showAdminToast('Тема выбрана — нажмите «Сохранить»');
+  });
+
+  document.getElementById('adminCashbackMinRedeemInp')?.addEventListener('input', (e) => {
+    const digits = String(e.target.value || '').replace(/\D/g, '');
+    e.target.value = digits ? fmtSumSpaces(Number(digits)) : '';
   });
 
   settingsForm?.addEventListener('submit', async (e) => {
@@ -3231,7 +3332,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const payload = { ...(adminState.data.settings || {}) };
     Array.from(e.target.elements).forEach((el) => {
       if (!el.name || el.name === 'rotatingSlogansCsv') return;
-      if (el.type === 'checkbox') payload[el.name] = el.checked;
+      if (el.type === 'hidden' && (el.name === 'promoRibbonActive' || el.name === 'promoRibbonText')) return;
+      if (el.name === 'cashbackMinRedeem') {
+        const digits = String(el.value || '').replace(/\D/g, '');
+        payload[el.name] = digits ? Math.max(0, Number(digits)) : 0;
+      } else if (el.type === 'checkbox') payload[el.name] = el.checked;
       else if (el.type === 'number') {
         const n = Number(el.value);
         payload[el.name] = Number.isFinite(n) ? n : el.name === 'cashbackPercent' ? 10 : 0;

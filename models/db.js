@@ -662,7 +662,9 @@ async function saveSettings(payload) {
     clean.cashbackMinRedeem = Number.isFinite(num) ? Math.max(0, Math.round(num)) : 0;
   }
   if (clean.seasonTheme !== undefined) {
-    clean.seasonTheme = ['off', 'winter', 'spring', 'auto'].includes(clean.seasonTheme) ? clean.seasonTheme : 'off';
+    clean.seasonTheme = ['off', 'winter', 'spring', 'summer', 'autumn', 'auto'].includes(clean.seasonTheme)
+      ? clean.seasonTheme
+      : 'off';
   }
   return await Settings.findOneAndUpdate({ key: 'main' }, clean, { upsert: true, new: true }).lean();
 }

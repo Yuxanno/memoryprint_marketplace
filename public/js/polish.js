@@ -165,3 +165,166 @@
     initTilt();
   });
 })();
+
+/* ---------- Lightbox interactive zoom & pan (desktop + mobile pinch) ---------- */
+(function () {
+  function initLightboxZoom() {
+    var modal = document.getElementById('lightboxModal');
+    var img = document.getElementById('lightboxImg');
+    var win = modal && modal.querySelector('.lightbox-window');
+    if (!modal || !img || !win) return;
+
+    var scale = 1;
+    var tx = 0;
+    var ty = 0;
+    var dragging = false;
+    var startX = 0;
+    var startY = 0;
+    var startTx = 0;
+    var startTy = 0;
+    var pinchDist = 0;
+    var pinchScale = 1;
+    var lastTap = 0;
+
+    var bar = document.createElement('div');
+    bar.className = 'lb-zoom-bar';
+    bar.innerHTML =
+      '<button type="button" class="lb-zoom-btn" data-lb-zoom="-1" aria-label="Уменьшить">−</button>' +
+      '<button type="button" class="lb-zoom-val" data-lb-zoom="0" title="Сбросить масштаб">100%</button>' +
+      '<button type="button" class="lb-zoom-btn" data-lb-zoom="1" aria-label="Увеличить">+</button>';
+    win.appendChild(bar);
+    var valBtn = bar.querySelector('.lb-zoom-val');
+
+    function apply(smooth) {
+      if (scale <= 1.01) {
+        scale = 1;
+        tx = 0;
+        ty = 0;
+      }
+      img.style.transition = smooth ? 'transform .18s ease-out' : 'none';
+      img.style.transform = 'translate3d(' + tx + 'px,' + ty + 'px,0) scale(' + scale + ')';
+      img.classList.toggle('is-zoomed', scale > 1);
+      valBtn.textContent = Math.round(scale * 100) + '%';
+    }
+
+    function setScale(next, smooth) {
+      scale = Math.max(1, Math.min(4, next));
+      if (scale === 1) {
+        tx = 0;
+        ty = 0;
+      }
+      apply(smooth);
+    }
+
+    bar.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var btn = e.target.closest('[data-lb-zoom]');
+      if (!btn) return;
+      var d = Number(btn.getAttribute('data-lb-zoom'));
+      if (d === 0) setScale(1, true);
+      else setScale(scale + d * 0.5, true);
+    });
+
+    win.addEventListener(
+      'wheel',
+      function (e) {
+        if (!modal.classList.contains('open')) return;
+        e.preventDefault();
+        setScale(scale + (e.deltaY < 0 ? 0.35 : -0.35), false);
+      },
+      { passive: false }
+    );
+
+    img.addEventListener('dblclick', function (e) {
+      e.stopPropagation();
+      setScale(scale > 1.2 ? 1 : 2.4, true);
+    });
+
+    img.addEventListener('mousedown', function (e) {
+      if (scale <= 1) return;
+      e.preventDefault();
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      startTx = tx;
+      startTy = ty;
+      img.classList.add('is-dragging');
+    });
+    window.addEventListener('mousemove', function (e) {
+      if (!dragging) return;
+      tx = startTx + (e.clientX - startX);
+      ty = startTy + (e.clientY - startY);
+      apply(false);
+    });
+    window.addEventListener('mouseup', function () {
+      if (!dragging) return;
+      dragging = false;
+      img.classList.remove('is-dragging');
+    });
+
+    function dist(t) {
+      var dx = t[0].clientX - t[1].clientX;
+      var dy = t[0].clientY - t[1].clientY;
+      return Math.hypot(dx, dy);
+    }
+    win.addEventListener(
+      'touchstart',
+      function (e) {
+        if (!modal.classList.contains('open')) return;
+        if (e.touches.length === 2) {
+          pinchDist = dist(e.touches);
+          pinchScale = scale;
+          dragging = false;
+        } else if (e.touches.length === 1) {
+          var now = Date.now();
+          if (e.target === img && now - lastTap < 280) {
+            e.preventDefault();
+            setScale(scale > 1.2 ? 1 : 2.4, true);
+            lastTap = 0;
+            return;
+          }
+          lastTap = now;
+          if (scale > 1 && e.target === img) {
+            dragging = true;
+            startX = e.touches[0].clientX;
+            startY = e.touches[0].clientY;
+            startTx = tx;
+            startTy = ty;
+          }
+        }
+      },
+      { passive: false }
+    );
+    win.addEventListener(
+      'touchmove',
+      function (e) {
+        if (!modal.classList.contains('open')) return;
+        if (e.touches.length === 2 && pinchDist > 0) {
+          e.preventDefault();
+          setScale(pinchScale * (dist(e.touches) / pinchDist), false);
+        } else if (dragging && e.touches.length === 1) {
+          e.preventDefault();
+          tx = startTx + (e.touches[0].clientX - startX);
+          ty = startTy + (e.touches[0].clientY - startY);
+          apply(false);
+        }
+      },
+      { passive: false }
+    );
+    win.addEventListener('touchend', function () {
+      dragging = false;
+      pinchDist = 0;
+    });
+
+    // Reset zoom whenever modal opens/closes or image changes
+    new MutationObserver(function () {
+      if (!modal.classList.contains('open')) setScale(1, false);
+    }).observe(modal, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(function () {
+      setScale(1, false);
+    }).observe(img, { attributes: true, attributeFilter: ['src'] });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initLightboxZoom);
+  else initLightboxZoom();
+})();
