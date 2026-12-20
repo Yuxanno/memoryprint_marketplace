@@ -794,7 +794,7 @@ function renderBannersSwiper() {
             <article class="banner-card mode-poster_only">
               <a ${linkAttrs} class="banner-poster-stage">
                 <img class="stage-blur-bg" src="${imgSrc}" alt="" aria-hidden="true" />
-                <img class="poster-pure-img" src="${imgSrc}" alt="${escapeHtml(b.title || 'Баннер')}" loading="lazy" />
+                <img class="poster-pure-img" src="${imgSrc}" alt="${escapeHtml(b.title || 'Баннер')}" loading="lazy" onload="if(this.naturalWidth>this.naturalHeight*1.15){this.closest('.banner-card')?.classList.add('is-landscape');}" />
               </a>
               <div class="poster-floating-cta">
                 ${
