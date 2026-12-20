@@ -138,9 +138,9 @@ async function compressImage(tempFilePath, originalName, baseName) {
 
     await pipeline
       .webp({
-        quality: 84,
+        quality: 92,
         effort: 5,
-        smartSubsample: true
+        smartSubsample: false
       })
       .toFile(outPath);
 
