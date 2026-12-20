@@ -175,6 +175,8 @@
     if (!modal || !img || !win) return;
 
     var scale = 1;
+    var baseW = 0;
+    var baseH = 0;
     var tx = 0;
     var ty = 0;
     var dragging = false;
@@ -195,19 +197,47 @@
     win.appendChild(bar);
     var valBtn = bar.querySelector('.lb-zoom-val');
 
+    function measureBase() {
+      if (scale !== 1) return;
+      var r = img.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        baseW = r.width;
+        baseH = r.height;
+      }
+    }
+
     function apply(smooth) {
       if (scale <= 1.01) {
         scale = 1;
         tx = 0;
         ty = 0;
+        img.style.width = '';
+        img.style.height = '';
+        img.style.maxWidth = '';
+        img.style.maxHeight = '';
+        img.style.transition = smooth ? 'transform .16s ease-out' : 'none';
+        img.style.transform = 'none';
+      } else {
+        // Resize actual layout box so browser re-rasterizes TRUE high-res pixels instead of blurring a small GPU texture
+        if (!baseW || !baseH) measureBase();
+        if (baseW > 0 && baseH > 0) {
+          img.style.maxWidth = 'none';
+          img.style.maxHeight = 'none';
+          img.style.width = Math.round(baseW * scale) + 'px';
+          img.style.height = Math.round(baseH * scale) + 'px';
+          img.style.transition = smooth ? 'width .16s ease-out, height .16s ease-out, transform .16s ease-out' : 'none';
+          img.style.transform = 'translate3d(' + tx + 'px,' + ty + 'px,0)';
+        } else {
+          img.style.transition = smooth ? 'transform .16s ease-out' : 'none';
+          img.style.transform = 'translate3d(' + tx + 'px,' + ty + 'px,0) scale(' + scale + ')';
+        }
       }
-      img.style.transition = smooth ? 'transform .18s ease-out' : 'none';
-      img.style.transform = 'translate3d(' + tx + 'px,' + ty + 'px,0) scale(' + scale + ')';
       img.classList.toggle('is-zoomed', scale > 1);
       valBtn.textContent = Math.round(scale * 100) + '%';
     }
 
     function setScale(next, smooth) {
+      if (scale === 1 && next > 1) measureBase();
       scale = Math.max(1, Math.min(4, next));
       if (scale === 1) {
         tx = 0;
@@ -316,13 +346,26 @@
       pinchDist = 0;
     });
 
-    // Reset zoom whenever modal opens/closes or image changes
+    // Reset zoom & base size whenever modal opens/closes or image changes
     new MutationObserver(function () {
-      if (!modal.classList.contains('open')) setScale(1, false);
+      if (!modal.classList.contains('open')) {
+        baseW = 0;
+        baseH = 0;
+        setScale(1, false);
+      }
     }).observe(modal, { attributes: true, attributeFilter: ['class'] });
     new MutationObserver(function () {
+      baseW = 0;
+      baseH = 0;
       setScale(1, false);
     }).observe(img, { attributes: true, attributeFilter: ['src'] });
+    img.addEventListener('load', function () {
+      if (scale === 1) {
+        baseW = 0;
+        baseH = 0;
+        measureBase();
+      }
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initLightboxZoom);
